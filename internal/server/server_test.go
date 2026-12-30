@@ -934,7 +934,7 @@ func TestInviteAccept(t *testing.T) {
 }
 
 func TestInviteTokenOmittedOutsideDev(t *testing.T) {
-	e := newTestEnv(t, false)
+	e := newP5EnvWith(t, func(c *Config) { c.DevMode = false })
 	owner := e.seedUser("owner@example.com")
 	org := e.seedOrg("Acme", owner)
 	ctx := context.Background()
@@ -952,8 +952,12 @@ func TestInviteTokenOmittedOutsideDev(t *testing.T) {
 	if _, ok := body["token"]; ok {
 		t.Fatalf("non-dev invite leaked token: %s", rec.Body.String())
 	}
-	if !strings.Contains(e.log.String(), "invite mail not implemented") {
-		t.Fatalf("expected mail TODO note in log: %q", e.log.String())
+	sent := e.mail.Sent()
+	if len(sent) != 1 {
+		t.Fatalf("invite mail sent = %d, want 1", len(sent))
+	}
+	if !strings.Contains(sent[0].Body, "http://127.0.0.1:8080/invite/") {
+		t.Fatalf("invite mail missing accept URL: %q", sent[0].Body)
 	}
 }
 

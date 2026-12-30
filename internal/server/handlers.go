@@ -5,11 +5,14 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/colorlesspilgrimage/aran/internal/domain"
+	"github.com/colorlesspilgrimage/aran/internal/mail"
+	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
 
@@ -131,12 +134,74 @@ func (s *Server) handleCreateInvite(w http.ResponseWriter, r *http.Request) {
 	resp := map[string]any{"invite": view}
 	if s.cfg.DevMode {
 		resp["token"] = raw
-	} else {
-		// TODO(aran): send invite mail once internal/mail transport is wired up.
-		fmt.Fprintf(s.logw, "aran: invite mail not implemented (TODO) for %s in org %s\n", email, orgID)
+		if err := s.sendInviteEmail(r.Context(), p, orgID, email, raw); err != nil {
+			fmt.Fprintf(s.logw, "aran: dev invite mail failed for %s in org %s: %v\n", email, orgID, err)
+		}
+		writeJSON(w, http.StatusCreated, resp)
+		return
 	}
-	_ = p
+	if err := s.sendInviteEmail(r.Context(), p, orgID, email, raw); err != nil {
+		// The invite is already persisted; surface the delivery failure rather
+		// than rolling it back. Missing mail config is reported as unavailable.
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusServiceUnavailable, "mail_unavailable", "mail transport is not configured")
+			return
+		}
+		writeError(w, http.StatusBadGateway, "mail_send_failed", "could not send invite email")
+		return
+	}
 	writeJSON(w, http.StatusCreated, resp)
+}
+
+// inviteOrgName resolves a human-readable org name for the invite email,
+// falling back to the org id when it cannot be looked up cheaply.
+func (s *Server) inviteOrgName(ctx context.Context, orgID, userID types.ID) string {
+	orgs, err := s.ctrl.OrgsForUser(ctx, userID)
+	if err == nil {
+		for _, o := range orgs {
+			if o.ID == orgID && strings.TrimSpace(o.Name) != "" {
+				return o.Name
+			}
+		}
+	}
+	return string(orgID)
+}
+
+func (s *Server) sendInviteEmail(ctx context.Context, p principal, orgID types.ID, to, raw string) error {
+	if s.cfg.Mail == nil {
+		return store.ErrNotFound
+	}
+	orgName := s.inviteOrgName(ctx, orgID, p.user.ID)
+	inviter := p.user.Email
+	if name := strings.TrimSpace(p.user.Name); name != "" && inviter != "" {
+		inviter = fmt.Sprintf("%s <%s>", name, inviter)
+	}
+	if inviter == "" {
+		inviter = "An administrator"
+	}
+	base := strings.TrimRight(strings.TrimSpace(s.cfg.BaseURL), "/")
+	acceptURL := base + "/invite/" + url.PathEscape(raw)
+
+	subject := fmt.Sprintf("You're invited to join %s on aran", orgName)
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s has invited you to join %s on aran.\n\n", inviter, orgName)
+	b.WriteString("Accept your invite:\n")
+	b.WriteString(acceptURL)
+	b.WriteString("\n\nThis invite expires in 7 days.\n")
+
+	from := "aran@localhost"
+	if s.ctrlExt != nil {
+		if mc, err := s.ctrlExt.GetMailConfig(ctx, orgID); err == nil && strings.TrimSpace(mc.Address) != "" {
+			from = strings.TrimSpace(mc.Address)
+		}
+	}
+	_, err := s.cfg.Mail.Send(withOrgID(ctx, orgID), mail.Outbound{
+		To:      to,
+		Subject: subject,
+		Body:    b.String(),
+		Headers: map[string]string{"From": from},
+	})
+	return err
 }
 
 func (s *Server) handleAcceptInvite(w http.ResponseWriter, r *http.Request) {
