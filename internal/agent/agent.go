@@ -13,6 +13,19 @@ import (
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
 
+// Defaults applied by New when Config leaves a field unset.
+const (
+	defaultMaxModelCalls    = 3
+	defaultRunBudgetMicro   = 250_000
+	defaultDailyBudgetMicro = 2_000_000
+)
+
+// EventManualHold is the FSM event used when the agent holds a case.
+const EventManualHold = types.EvHold
+
+// ErrInvalidConfig reports a Config missing required fields.
+var ErrInvalidConfig = errors.New("agent: invalid config")
+
 var ErrNotImplemented = errors.New("agent: not implemented")
 
 type Trigger string
@@ -41,6 +54,20 @@ const (
 	ActionHold              ActionName = "hold"
 )
 
+// Approval gate kinds (docs/01-implementation-plan.md §3, §4.1).
+const (
+	GateSettlementOutsideMandate = "settlement_outside_mandate"
+	GateLegalDocSend             = "legal_doc_send"
+	GateNonDebtorContact         = "non_debtor_contact"
+	GateWriteOff                 = "write_off"
+	GateLowConfidenceFirst       = "low_confidence_first_contact"
+	GateAmountOverThreshold      = "amount_over_threshold"
+	GateBudgetOverrun            = "budget_overrun"
+	GateFirewallBlock            = "firewall_block"
+	GateSendMessage              = "send_message"
+	GateCloseCase                = "close_case"
+)
+
 type Draft struct {
 	Subject string `json:"subject"`
 	Body    string `json:"body"`
@@ -59,6 +86,7 @@ type Terms struct {
 // ActionProposal is the structured output of a planner call. Unknown fields are rejected.
 type ActionProposal struct {
 	Action       ActionName `json:"action"`
+	Kind         string     `json:"kind,omitempty"` // optional approval kind for request_approval
 	Reason       string     `json:"reason"`
 	EvidenceIDs  []types.ID `json:"evidence_ids,omitempty"`
 	ContactID    types.ID   `json:"contact_id,omitempty"`
@@ -104,9 +132,26 @@ type DiscoveryRunner interface {
 type Runtime struct{ cfg Config }
 
 // New validates the config and returns a runtime.
-func New(cfg Config) (*Runtime, error) { return &Runtime{cfg: cfg}, nil }
+func New(cfg Config) (*Runtime, error) {
+	if cfg.Repo == nil {
+		return nil, errors.Join(ErrInvalidConfig, errors.New("repo is required"))
+	}
+	if cfg.MaxModelCalls <= 0 {
+		cfg.MaxModelCalls = defaultMaxModelCalls
+	}
+	if cfg.RunBudgetMicro <= 0 {
+		cfg.RunBudgetMicro = defaultRunBudgetMicro
+	}
+	if cfg.DailyBudgetMicro <= 0 {
+		cfg.DailyBudgetMicro = defaultDailyBudgetMicro
+	}
+	if cfg.DefaultAutonomy == "" {
+		cfg.DefaultAutonomy = types.AutonomyApproveSensitive
+	}
+	return &Runtime{cfg: cfg}, nil
+}
 
 // Run executes one agent run for a case. See docs/01-implementation-plan.md §4.1.
 func (r *Runtime) Run(ctx context.Context, caseID types.ID, trigger Trigger) (RunResult, error) {
-	return RunResult{}, ErrNotImplemented
+	return r.run(ctx, caseID, trigger)
 }
