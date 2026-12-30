@@ -54,6 +54,9 @@ type fakeOrgExt struct {
 	llmCalls   []types.LLMCall
 	dncEntries []types.DNCEntry
 
+	unmatched    map[types.ID]types.UnmatchedInbound
+	unmatchedSeq []types.ID
+
 	audit []audit.Event
 }
 
@@ -66,6 +69,7 @@ func newFakeOrgExt() *fakeOrgExt {
 		approvals:   map[types.ID]types.Approval{},
 		mandates:    map[types.ID]types.Mandate{},
 		settings:    map[string]string{},
+		unmatched:   map[types.ID]types.UnmatchedInbound{},
 	}
 }
 
@@ -216,6 +220,44 @@ func (o *fakeOrgExt) CreateInboundClass(ctx context.Context, c types.InboundClas
 
 func (o *fakeOrgExt) ListInboundClasses(ctx context.Context, messageID types.ID) ([]types.InboundClass, error) {
 	return []types.InboundClass{}, nil
+}
+
+func (o *fakeOrgExt) CreateUnmatchedInbound(ctx context.Context, u types.UnmatchedInbound) (types.UnmatchedInbound, error) {
+	if u.ID == "" {
+		u.ID = types.NewID("unm")
+	}
+	o.unmatched[u.ID] = u
+	o.unmatchedSeq = append(o.unmatchedSeq, u.ID)
+	return u, nil
+}
+
+func (o *fakeOrgExt) ListUnmatchedInbound(ctx context.Context, limit int) ([]types.UnmatchedInbound, error) {
+	if limit <= 0 {
+		limit = 50
+	}
+	out := []types.UnmatchedInbound{}
+	for i := len(o.unmatchedSeq) - 1; i >= 0; i-- {
+		out = append(out, o.unmatched[o.unmatchedSeq[i]])
+		if len(out) >= limit {
+			break
+		}
+	}
+	return out, nil
+}
+
+func (o *fakeOrgExt) DeleteUnmatchedInbound(ctx context.Context, id string) error {
+	uid := types.ID(id)
+	if _, ok := o.unmatched[uid]; !ok {
+		return errFakeNotFound
+	}
+	delete(o.unmatched, uid)
+	for i, x := range o.unmatchedSeq {
+		if x == uid {
+			o.unmatchedSeq = append(o.unmatchedSeq[:i], o.unmatchedSeq[i+1:]...)
+			break
+		}
+	}
+	return nil
 }
 
 // outbox

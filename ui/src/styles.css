@@ -2320,3 +2320,13 @@ textarea {
     gap: var(--space-1);
   }
 }
+
+.auth-solo {
+  display: flex;
+  min-height: 100vh;
+  background: var(--color-surface);
+}
+
+.auth-solo .auth-panel {
+  flex: 1;
+}

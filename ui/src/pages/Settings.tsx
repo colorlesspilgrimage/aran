@@ -8,12 +8,13 @@ import ProvidersSection from '../components/ProvidersSection';
 import MailboxSection from '../components/MailboxSection';
 import DiscoverySection from '../components/DiscoverySection';
 import DncSection from '../components/DncSection';
+import UnmatchedSection from '../components/UnmatchedSection';
 
 interface SettingsPageProps {
   orgId: string;
 }
 
-type TabId = 'org' | 'playbook' | 'automation' | 'providers' | 'mailbox' | 'discovery' | 'dnc';
+type TabId = 'org' | 'playbook' | 'automation' | 'providers' | 'mailbox' | 'discovery' | 'dnc' | 'unmatched';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'org', label: 'Organization' },
@@ -23,6 +24,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'mailbox', label: 'Mailbox' },
   { id: 'discovery', label: 'Discovery' },
   { id: 'dnc', label: 'Do not contact' },
+  { id: 'unmatched', label: 'Unmatched mail' },
 ];
 
 const TONES = ['firm', 'neutral', 'friendly'];
@@ -1080,6 +1082,12 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
           {tab === 'dnc' && (
             <div role="tabpanel" id="panel-dnc" aria-labelledby="tab-dnc">
               <DncSection orgId={orgId} />
+            </div>
+          )}
+
+          {tab === 'unmatched' && (
+            <div role="tabpanel" id="panel-unmatched" aria-labelledby="tab-unmatched">
+              <UnmatchedSection orgId={orgId} />
             </div>
           )}
         </div>

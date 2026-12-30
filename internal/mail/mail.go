@@ -1,6 +1,6 @@
 // Package mail implements aran's outbound and inbound mail adapters:
 // reply-token addressing, RFC 5322 message building, inbound threading
-// matching, and the fake, SMTP and Gmail (REST + OAuth2) transports.
+// matching, and the fake, SMTP/IMAP and Gmail (REST + OAuth2) adapters.
 package mail
 
 import (
@@ -85,7 +85,7 @@ func NewSource(cfg Config) (Source, error) {
 	case "gmail":
 		return NewGmailSource(cfg)
 	case "smtp":
-		return nil, fmt.Errorf("%w: smtp inbound (IMAP) is not implemented", ErrNotSupported)
+		return NewIMAPSource(cfg)
 	case "graph":
 		return nil, fmt.Errorf("%w: %q", ErrNotSupported, cfg.Kind)
 	default:

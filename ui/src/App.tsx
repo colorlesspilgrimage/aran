@@ -11,6 +11,7 @@ import CaseDetail from './pages/CaseDetail';
 import NewInvoice from './pages/NewInvoice';
 import ImportPage from './pages/Import';
 import SettingsPage from './pages/Settings';
+import AcceptInvite from './pages/AcceptInvite';
 import LedgerMark from './components/LedgerMark';
 import { roleLabel } from './format';
 import type { Org } from './api';
@@ -67,6 +68,10 @@ export default function App() {
   const [booted, setBooted] = useState(false);
   const [route, setRoute] = useState<Route>({ name: 'orgs' });
   const [freshOrgId, setFreshOrgId] = useState<string | null>(null);
+  const [inviteToken, setInviteToken] = useState<string | null>(() => {
+    if (typeof window === 'undefined') return null;
+    return new URLSearchParams(window.location.search).get('invite');
+  });
 
   useEffect(() => {
     let cancelled = false;
@@ -135,6 +140,32 @@ export default function App() {
 
   if (!session) {
     return <Login onLoggedIn={handleLoggedIn} />;
+  }
+
+  const clearInvite = () => {
+    setInviteToken(null);
+    if (typeof window !== 'undefined') {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
+
+  if (inviteToken) {
+    return (
+      <AcceptInvite
+        token={inviteToken}
+        onAccepted={async (orgId) => {
+          clearInvite();
+          try {
+            const me = await api.me();
+            setSession(me);
+            setRoute({ name: 'dashboard', orgId });
+          } catch {
+            setRoute({ name: 'orgs' });
+          }
+        }}
+        onSkip={clearInvite}
+      />
+    );
   }
 
   const routeOrgId = route.name === 'orgs' || route.name === 'create-org' ? null : route.orgId;
