@@ -2323,10 +2323,19 @@ textarea {
 
 .auth-solo {
   display: flex;
+  align-items: center;
+  justify-content: center;
   min-height: 100vh;
+  padding: var(--space-6);
   background: var(--color-surface);
 }
 
 .auth-solo .auth-panel {
-  flex: 1;
+  width: 100%;
+  max-width: 480px;
+  padding: var(--space-6) 0;
+}
+
+.auth-solo .auth-form {
+  margin: 0 auto;
 }
