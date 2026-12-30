@@ -644,6 +644,15 @@ func (m *multiEngine) ImportInvoicesCSV(ctx context.Context, r io.Reader, actor 
 	return eng.ImportInvoicesCSV(ctx, r, actor)
 }
 
+func (m *multiEngine) ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (engine.PaymentImportReport, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return engine.PaymentImportReport{}, err
+	}
+	defer cleanup()
+	return eng.ImportPaymentsCSV(ctx, r, actor)
+}
+
 func (m *multiEngine) Metrics(ctx context.Context) (types.Metrics, []types.AgingBucket, error) {
 	eng, cleanup, err := m.engineForCtx(ctx)
 	if err != nil {

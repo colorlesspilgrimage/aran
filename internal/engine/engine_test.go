@@ -1093,6 +1093,50 @@ func TestImportSeedsEmailAndAddressContacts(t *testing.T) {
 	}
 }
 
+func TestImportPaymentsCSV(t *testing.T) {
+	now := time.Date(2026, 1, 25, 12, 0, 0, 0, time.UTC)
+	e, f, _ := newTestEngine(t, now, playbook.Default(nil))
+	seedCase(f, "case_1", "inv_1", "deb_1", "ct_1", types.StatePastDue, 1, 125000, "2026-01-10", "d@example.com")
+	f.invoices["inv_1"] = types.Invoice{
+		ID: "inv_1", Number: "INV-800", DebtorID: "deb_1", AmountCents: 125000,
+		Currency: "USD", IssueDate: "2026-01-01", DueDate: "2026-01-10", Status: "open",
+	}
+	f.cases["case_1"] = types.Case{
+		ID: "case_1", InvoiceID: "inv_1", DebtorID: "deb_1", State: types.StatePastDue,
+		Rung: 1, Autonomy: types.AutonomyApproveSensitive,
+	}
+
+	csvData := "date,amount,reference,invoice_number\n" +
+		"2026-01-20,1250.00,WIRE-9001,INV-800\n" +
+		"2026-01-20,99.00,NOISE-1,INV-999\n" +
+		"2026-01-20,bad,NOPE,INV-800\n"
+	rep, err := e.ImportPaymentsCSV(context.Background(), strings.NewReader(csvData), "human:usr_1")
+	if err != nil {
+		t.Fatalf("ImportPaymentsCSV: %v", err)
+	}
+	if rep.Rows != 3 || rep.Recorded != 1 || rep.Skipped != 2 {
+		t.Fatalf("report = %+v, want rows 3 recorded 1 skipped 2", rep)
+	}
+	if len(rep.Errors) != 2 {
+		t.Fatalf("errors = %v, want 2", rep.Errors)
+	}
+	c, err := f.GetCase(context.Background(), "case_1")
+	if err != nil {
+		t.Fatalf("GetCase: %v", err)
+	}
+	if c.State != types.StatePaidLate {
+		t.Fatalf("case state = %q, want paid_late", c.State)
+	}
+	if len(f.payments) != 1 {
+		t.Fatalf("payments = %d, want 1", len(f.payments))
+	}
+	for _, p := range f.payments {
+		if p.AmountCents != 125000 || p.Reference != "WIRE-9001" || p.Source != "statement" {
+			t.Fatalf("payment = %+v", p)
+		}
+	}
+}
+
 func TestMetricsPassthrough(t *testing.T) {
 	now := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
 	e, f, _ := newTestEngine(t, now, playbook.Default(nil))

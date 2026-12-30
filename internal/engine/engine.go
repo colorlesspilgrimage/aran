@@ -101,7 +101,7 @@ type PaymentImportReport struct {
 // invoice is paid in full. Unmatched rows are skipped and reported, never
 // fatal. actor is recorded on the audit trail.
 func (e *Engine) ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (PaymentImportReport, error) {
-	return PaymentImportReport{}, ErrNotImplemented
+	return e.importPaymentsCSV(ctx, r, actor)
 }
 
 func (e *Engine) now() time.Time {
