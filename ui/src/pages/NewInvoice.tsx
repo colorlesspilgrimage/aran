@@ -9,6 +9,19 @@ interface NewInvoiceProps {
   onCancel: () => void;
 }
 
+type FieldKey = 'number' | 'debtor' | 'amount' | 'issue_date' | 'due_date';
+type FieldErrors = Partial<Record<FieldKey, string>>;
+
+const FIELD_IDS: Record<FieldKey, string> = {
+  number: 'inv-number',
+  debtor: 'inv-debtor',
+  amount: 'inv-amount',
+  issue_date: 'inv-issue-date',
+  due_date: 'inv-due-date',
+};
+
+const FIELD_ORDER: FieldKey[] = ['number', 'debtor', 'amount', 'issue_date', 'due_date'];
+
 function today(): string {
   return new Date().toISOString().slice(0, 10);
 }
@@ -17,6 +30,7 @@ export default function NewInvoice({ orgId, onCreated, onCancel }: NewInvoicePro
   const [debtors, setDebtors] = useState<Debtor[]>([]);
   const [debtorsLoading, setDebtorsLoading] = useState(true);
   const [debtorsError, setDebtorsError] = useState<string | null>(null);
+  const [debtorsReload, setDebtorsReload] = useState(0);
 
   const [number, setNumber] = useState('');
   const [debtorId, setDebtorId] = useState('');
@@ -26,6 +40,7 @@ export default function NewInvoice({ orgId, onCreated, onCancel }: NewInvoicePro
   const [dueDate, setDueDate] = useState('');
   const [description, setDescription] = useState('');
 
+  const [errors, setErrors] = useState<FieldErrors>({});
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -33,15 +48,20 @@ export default function NewInvoice({ orgId, onCreated, onCancel }: NewInvoicePro
   const [newDebtorKind, setNewDebtorKind] = useState('business');
   const [newDebtorName, setNewDebtorName] = useState('');
   const [newDebtorLegalName, setNewDebtorLegalName] = useState('');
+  const [debtorNameError, setDebtorNameError] = useState<string | null>(null);
+  const [debtorApiError, setDebtorApiError] = useState<string | null>(null);
   const [debtorBusy, setDebtorBusy] = useState(false);
-  const [debtorError, setDebtorError] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
+    setDebtorsLoading(true);
+    setDebtorsError(null);
     api
       .listDebtors(orgId)
       .then((res) => {
-        if (!cancelled) setDebtors(res.debtors);
+        if (cancelled) return;
+        setDebtors(res.debtors);
+        if (res.debtors.length === 0) setShowNewDebtor(true);
       })
       .catch((err: unknown) => {
         if (!cancelled) setDebtorsError(errorMessage(err));
@@ -52,16 +72,21 @@ export default function NewInvoice({ orgId, onCreated, onCancel }: NewInvoicePro
     return () => {
       cancelled = true;
     };
-  }, [orgId]);
+  }, [orgId, debtorsReload]);
 
-  async function handleCreateDebtor(e: FormEvent) {
-    e.preventDefault();
+  function clearError(key: FieldKey) {
+    setErrors((prev) => (prev[key] ? { ...prev, [key]: undefined } : prev));
+  }
+
+  async function handleCreateDebtor() {
     if (!newDebtorName.trim()) {
-      setDebtorError('Debtor name is required.');
+      setDebtorNameError("Enter the debtor's name.");
+      document.getElementById('new-debtor-name')?.focus();
       return;
     }
     setDebtorBusy(true);
-    setDebtorError(null);
+    setDebtorNameError(null);
+    setDebtorApiError(null);
     try {
       const res = await api.createDebtor(orgId, {
         kind: newDebtorKind,
@@ -70,35 +95,53 @@ export default function NewInvoice({ orgId, onCreated, onCancel }: NewInvoicePro
       });
       setDebtors((prev) => [...prev, res.debtor]);
       setDebtorId(res.debtor.id);
+      clearError('debtor');
       setShowNewDebtor(false);
       setNewDebtorName('');
       setNewDebtorLegalName('');
     } catch (err) {
-      setDebtorError(errorMessage(err));
+      setDebtorApiError(errorMessage(err));
     } finally {
       setDebtorBusy(false);
     }
   }
 
-  async function handleSubmit(e: FormEvent) {
-    e.preventDefault();
+  function validate(): FieldErrors {
+    const next: FieldErrors = {};
     if (!number.trim()) {
-      setError('Invoice number is required.');
-      return;
+      next.number = 'Enter an invoice number.';
     }
     if (!debtorId) {
-      setError('Select a debtor.');
+      next.debtor = showNewDebtor
+        ? 'Save the new debtor first so it can be attached to this invoice.'
+        : 'Choose a debtor, or add a new one.';
+    }
+    const parsed = Number(amount);
+    if (!amount.trim() || !Number.isFinite(parsed) || parsed <= 0) {
+      next.amount = 'Enter an amount greater than zero.';
+    }
+    if (!issueDate) {
+      next.issue_date = 'Enter the issue date.';
+    }
+    if (!dueDate) {
+      next.due_date = 'Enter the due date.';
+    } else if (issueDate && dueDate < issueDate) {
+      next.due_date = "The due date can't be before the issue date.";
+    }
+    return next;
+  }
+
+  async function handleSubmit(e: FormEvent) {
+    e.preventDefault();
+    const next = validate();
+    setErrors(next);
+    const first = FIELD_ORDER.find((key) => next[key]);
+    if (first) {
+      const targetId = first === 'debtor' && showNewDebtor ? 'new-debtor-name' : FIELD_IDS[first];
+      document.getElementById(targetId)?.focus();
       return;
     }
     const parsed = Number(amount);
-    if (!Number.isFinite(parsed) || parsed <= 0) {
-      setError('Enter an amount greater than zero.');
-      return;
-    }
-    if (!issueDate || !dueDate) {
-      setError('Issue date and due date are required.');
-      return;
-    }
     setBusy(true);
     setError(null);
     try {
@@ -120,205 +163,333 @@ export default function NewInvoice({ orgId, onCreated, onCancel }: NewInvoicePro
   }
 
   return (
-    <main className="page">
+    <div className="page">
+      <button type="button" className="back-link" onClick={onCancel}>
+        Back to cases
+      </button>
+
       <div className="page-head">
         <div>
-          <button type="button" className="link" onClick={onCancel}>
-            ← Back to cases
-          </button>
-          <h1>New invoice</h1>
+          <h1 className="page-title">New invoice</h1>
+          <p className="page-sub">
+            Enter the invoice and the debtor it belongs to. Creating it opens a case.
+          </p>
         </div>
       </div>
 
       {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
+        <div className="alert" role="alert">
+          <p>{error}</p>
+        </div>
       )}
 
-      <form className="card form" onSubmit={handleSubmit}>
-        <label className="field">
-          <span>Invoice number</span>
-          <input
-            type="text"
-            name="number"
-            value={number}
-            onChange={(e) => setNumber(e.target.value)}
-            disabled={busy}
-            required
-          />
-        </label>
+      <div className="form-layout">
+        <form className="panel panel-pad" onSubmit={handleSubmit} noValidate>
+          <div className="field">
+            <label htmlFor="inv-number">Invoice number</label>
+            <input
+              id="inv-number"
+              type="text"
+              name="number"
+              value={number}
+              onChange={(e) => {
+                setNumber(e.target.value);
+                clearError('number');
+              }}
+              disabled={busy}
+              aria-invalid={errors.number ? true : undefined}
+              aria-describedby={errors.number ? 'inv-number-error' : undefined}
+              required
+            />
+            {errors.number && (
+              <p className="field-error" id="inv-number-error" aria-live="polite">
+                {errors.number}
+              </p>
+            )}
+          </div>
 
-        <div className="field">
-          <span>Debtor</span>
-          {debtorsError && <p className="error">{debtorsError}</p>}
-          {debtorsLoading ? (
-            <p className="muted">Loading debtors…</p>
-          ) : debtors.length === 0 && !showNewDebtor ? (
-            <p className="muted">No debtors yet — add one to attach this invoice.</p>
-          ) : (
-            !showNewDebtor && (
-              <select
-                name="debtor_id"
-                aria-label="Debtor"
-                value={debtorId}
-                onChange={(e) => setDebtorId(e.target.value)}
-                disabled={busy}
-                required
-              >
-                <option value="">Select a debtor…</option>
-                {debtors.map((d) => (
-                  <option key={d.id} value={d.id}>
-                    {d.name} ({d.kind})
-                  </option>
-                ))}
-              </select>
-            )
-          )}
-          {!showNewDebtor && (
-            <button
-              type="button"
-              className="link"
-              onClick={() => setShowNewDebtor(true)}
-              disabled={debtorsLoading}
-            >
-              + New debtor
-            </button>
-          )}
-          {showNewDebtor && (
-            <div className="subform">
-              <h3>New debtor</h3>
-              {debtorError && (
-                <p role="alert" className="error">
-                  {debtorError}
-                </p>
-              )}
-              <label className="field">
-                <span>Kind</span>
-                <select
-                  value={newDebtorKind}
-                  onChange={(e) => setNewDebtorKind(e.target.value)}
-                  disabled={debtorBusy}
-                >
-                  <option value="business">Business</option>
-                  <option value="consumer">Consumer</option>
-                </select>
-              </label>
-              <label className="field">
-                <span>Name</span>
-                <input
-                  type="text"
-                  value={newDebtorName}
-                  onChange={(e) => setNewDebtorName(e.target.value)}
-                  disabled={debtorBusy}
-                />
-              </label>
-              <label className="field">
-                <span>Legal name</span>
-                <input
-                  type="text"
-                  value={newDebtorLegalName}
-                  onChange={(e) => setNewDebtorLegalName(e.target.value)}
-                  disabled={debtorBusy}
-                />
-              </label>
-              <div className="actions">
+          <fieldset className="field-group">
+            <legend>Debtor</legend>
+            {debtorsError && (
+              <div className="alert" role="alert">
+                <p>{debtorsError}</p>
                 <button
                   type="button"
-                  className="primary"
-                  onClick={handleCreateDebtor}
-                  disabled={debtorBusy}
+                  className="btn btn-secondary"
+                  onClick={() => setDebtorsReload((key) => key + 1)}
                 >
-                  {debtorBusy ? 'Saving…' : 'Save debtor'}
-                </button>
-                <button
-                  type="button"
-                  className="link"
-                  onClick={() => {
-                    setShowNewDebtor(false);
-                    setDebtorError(null);
-                  }}
-                  disabled={debtorBusy}
-                >
-                  Cancel
+                  Try again
                 </button>
               </div>
+            )}
+
+            {showNewDebtor ? (
+              <div>
+                {debtorApiError && (
+                  <div className="alert" role="alert">
+                    <p>{debtorApiError}</p>
+                  </div>
+                )}
+                <div className="field">
+                  <label htmlFor="new-debtor-kind">Kind</label>
+                  <select
+                    id="new-debtor-kind"
+                    value={newDebtorKind}
+                    onChange={(e) => setNewDebtorKind(e.target.value)}
+                    disabled={debtorBusy}
+                  >
+                    <option value="business">Business</option>
+                    <option value="consumer">Consumer</option>
+                  </select>
+                </div>
+                <div className="field">
+                  <label htmlFor="new-debtor-name">Name</label>
+                  <input
+                    id="new-debtor-name"
+                    type="text"
+                    value={newDebtorName}
+                    onChange={(e) => {
+                      setNewDebtorName(e.target.value);
+                      if (debtorNameError) setDebtorNameError(null);
+                    }}
+                    disabled={debtorBusy}
+                    aria-invalid={debtorNameError ? true : undefined}
+                    aria-describedby={debtorNameError ? 'new-debtor-name-error' : undefined}
+                  />
+                  {debtorNameError && (
+                    <p className="field-error" id="new-debtor-name-error" aria-live="polite">
+                      {debtorNameError}
+                    </p>
+                  )}
+                </div>
+                <div className="field">
+                  <label htmlFor="new-debtor-legal">Legal name</label>
+                  <input
+                    id="new-debtor-legal"
+                    type="text"
+                    value={newDebtorLegalName}
+                    onChange={(e) => setNewDebtorLegalName(e.target.value)}
+                    disabled={debtorBusy}
+                    aria-describedby="new-debtor-legal-hint"
+                  />
+                  <p className="hint" id="new-debtor-legal-hint">
+                    Optional. Leave blank to use the name above.
+                  </p>
+                </div>
+                <div className="inline-actions">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={handleCreateDebtor}
+                    disabled={debtorBusy}
+                  >
+                    {debtorBusy ? 'Saving debtor…' : 'Save debtor'}
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-quiet"
+                    onClick={() => {
+                      setShowNewDebtor(false);
+                      setDebtorNameError(null);
+                      setDebtorApiError(null);
+                    }}
+                    disabled={debtorBusy}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                {debtorsLoading ? (
+                  <p className="hint" role="status">
+                    Loading debtors…
+                  </p>
+                ) : debtors.length === 0 ? (
+                  <p className="hint">
+                    No debtors yet. Add one so this invoice has someone to bill.
+                  </p>
+                ) : (
+                  <div className="field">
+                    <select
+                      id="inv-debtor"
+                      name="debtor_id"
+                      aria-label="Debtor"
+                      value={debtorId}
+                      onChange={(e) => {
+                        setDebtorId(e.target.value);
+                        clearError('debtor');
+                      }}
+                      disabled={busy}
+                      aria-invalid={errors.debtor ? true : undefined}
+                      aria-describedby={errors.debtor ? 'inv-debtor-error' : undefined}
+                    >
+                      <option value="">Select a debtor</option>
+                      {debtors.map((d) => (
+                        <option key={d.id} value={d.id}>
+                          {d.name} ({d.kind})
+                        </option>
+                      ))}
+                    </select>
+                    {errors.debtor && (
+                      <p className="field-error" id="inv-debtor-error" aria-live="polite">
+                        {errors.debtor}
+                      </p>
+                    )}
+                  </div>
+                )}
+                {!debtorsLoading && (
+                  <button
+                    type="button"
+                    className="link-btn"
+                    onClick={() => {
+                      setShowNewDebtor(true);
+                      setDebtorNameError(null);
+                      setDebtorApiError(null);
+                    }}
+                  >
+                    Add a new debtor
+                  </button>
+                )}
+              </>
+            )}
+
+            {showNewDebtor && errors.debtor && (
+              <p className="field-error" id="inv-debtor-error" aria-live="polite">
+                {errors.debtor}
+              </p>
+            )}
+          </fieldset>
+
+          <div className="field-row field-row-amount">
+            <div className="field">
+              <label htmlFor="inv-amount">Amount</label>
+              <input
+                id="inv-amount"
+                type="number"
+                name="amount"
+                min="0"
+                step="0.01"
+                inputMode="decimal"
+                value={amount}
+                onChange={(e) => {
+                  setAmount(e.target.value);
+                  clearError('amount');
+                }}
+                disabled={busy}
+                aria-invalid={errors.amount ? true : undefined}
+                aria-describedby={errors.amount ? 'inv-amount-hint inv-amount-error' : 'inv-amount-hint'}
+                required
+              />
+              {errors.amount && (
+                <p className="field-error" id="inv-amount-error" aria-live="polite">
+                  {errors.amount}
+                </p>
+              )}
+              <p className="hint" id="inv-amount-hint">
+                In the invoice currency, for example 1250.00.
+              </p>
             </div>
-          )}
-        </div>
+            <div className="field field-narrow">
+              <label htmlFor="inv-currency">Currency</label>
+              <input
+                id="inv-currency"
+                type="text"
+                name="currency"
+                value={currency}
+                onChange={(e) => setCurrency(e.target.value)}
+                disabled={busy}
+                required
+              />
+            </div>
+          </div>
 
-        <div className="field-row">
-          <label className="field">
-            <span>Amount</span>
-            <input
-              type="number"
-              name="amount"
-              min="0"
-              step="0.01"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              disabled={busy}
-              required
-            />
-          </label>
-          <label className="field narrow">
-            <span>Currency</span>
-            <input
-              type="text"
-              name="currency"
-              value={currency}
-              onChange={(e) => setCurrency(e.target.value)}
-              disabled={busy}
-              required
-            />
-          </label>
-        </div>
+          <div className="field-row">
+            <div className="field">
+              <label htmlFor="inv-issue-date">Issue date</label>
+              <input
+                id="inv-issue-date"
+                type="date"
+                name="issue_date"
+                value={issueDate}
+                onChange={(e) => {
+                  setIssueDate(e.target.value);
+                  clearError('issue_date');
+                }}
+                disabled={busy}
+                aria-invalid={errors.issue_date ? true : undefined}
+                aria-describedby={errors.issue_date ? 'inv-issue-date-error' : undefined}
+                required
+              />
+              {errors.issue_date && (
+                <p className="field-error" id="inv-issue-date-error" aria-live="polite">
+                  {errors.issue_date}
+                </p>
+              )}
+            </div>
+            <div className="field">
+              <label htmlFor="inv-due-date">Due date</label>
+              <input
+                id="inv-due-date"
+                type="date"
+                name="due_date"
+                value={dueDate}
+                onChange={(e) => {
+                  setDueDate(e.target.value);
+                  clearError('due_date');
+                }}
+                disabled={busy}
+                aria-invalid={errors.due_date ? true : undefined}
+                aria-describedby={errors.due_date ? 'inv-due-date-error' : undefined}
+                required
+              />
+              {errors.due_date && (
+                <p className="field-error" id="inv-due-date-error" aria-live="polite">
+                  {errors.due_date}
+                </p>
+              )}
+            </div>
+          </div>
 
-        <div className="field-row">
-          <label className="field">
-            <span>Issue date</span>
-            <input
-              type="date"
-              name="issue_date"
-              value={issueDate}
-              onChange={(e) => setIssueDate(e.target.value)}
+          <div className="field">
+            <label htmlFor="inv-description">Description</label>
+            <textarea
+              id="inv-description"
+              name="description"
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
               disabled={busy}
-              required
+              aria-describedby="inv-description-hint"
             />
-          </label>
-          <label className="field">
-            <span>Due date</span>
-            <input
-              type="date"
-              name="due_date"
-              value={dueDate}
-              onChange={(e) => setDueDate(e.target.value)}
-              disabled={busy}
-              required
-            />
-          </label>
-        </div>
+            <p className="hint" id="inv-description-hint">
+              Optional. A short note about what this invoice covers.
+            </p>
+          </div>
 
-        <label className="field">
-          <span>Description</span>
-          <textarea
-            name="description"
-            rows={3}
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            disabled={busy}
-          />
-        </label>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={busy}>
+              {busy ? 'Creating invoice…' : 'Create invoice'}
+            </button>
+            <button type="button" className="btn btn-secondary" onClick={onCancel} disabled={busy}>
+              Cancel
+            </button>
+          </div>
+        </form>
 
-        <div className="actions">
-          <button type="submit" className="primary" disabled={busy}>
-            {busy ? 'Creating…' : 'Create invoice'}
-          </button>
-          <button type="button" className="link" onClick={onCancel} disabled={busy}>
-            Cancel
-          </button>
-        </div>
-      </form>
-    </main>
+        <aside className="panel form-note" aria-labelledby="after-heading">
+          <h2 id="after-heading">After you create it</h2>
+          <ul>
+            <li>
+              The invoice opens a case in <strong>open</strong>.
+            </li>
+            <li>
+              If it is still unpaid after the due date, the case moves to{' '}
+              <strong>past due</strong>.
+            </li>
+          </ul>
+        </aside>
+      </div>
+    </div>
   );
 }

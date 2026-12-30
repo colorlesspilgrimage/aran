@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api';
+import LedgerMark from '../components/LedgerMark';
 
 interface LoginProps {
   onLoggedIn: () => void | Promise<void>;
@@ -12,7 +13,6 @@ export default function Login({ onLoggedIn }: LoginProps) {
   const [step, setStep] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
 
   async function handleRequestCode(e: FormEvent) {
     e.preventDefault();
@@ -26,7 +26,6 @@ export default function Login({ onLoggedIn }: LoginProps) {
     try {
       await api.requestCode(trimmed);
       setStep('code');
-      setNotice(`If ${trimmed} has an account, a sign-in code is on its way.`);
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -57,71 +56,95 @@ export default function Login({ onLoggedIn }: LoginProps) {
     setStep('email');
     setCode('');
     setError(null);
-    setNotice(null);
   }
 
   return (
-    <main className="auth-page">
-      <div className="card auth-card">
-        <h1>aran</h1>
-        <p className="muted">Sign in to your accounts-receivable workspace.</p>
-
-        {notice && <p className="notice">{notice}</p>}
-        {error && (
-          <p role="alert" className="error">
-            {error}
+    <main className="auth">
+      <section className="auth-brand" aria-label="About aran">
+        <div className="auth-brand-top">
+          <LedgerMark size={26} />
+          <span>aran</span>
+        </div>
+        <div className="auth-brand-copy">
+          <p className="auth-headline">Every invoice, tracked from due date to paid.</p>
+          <p>
+            See which invoices are overdue, what the debtor promised, and what has been paid.
           </p>
-        )}
+        </div>
+      </section>
 
-        {step === 'email' ? (
-          <form onSubmit={handleRequestCode}>
-            <label className="field">
-              <span>Email</span>
-              <input
-                type="email"
-                name="email"
-                autoComplete="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                disabled={busy}
-                required
-              />
-            </label>
-            <div className="actions">
-              <button type="submit" className="primary" disabled={busy}>
-                {busy ? 'Sending…' : 'Send sign-in code'}
-              </button>
+      <section className="auth-panel" aria-labelledby="signin-heading">
+        <div className="auth-form">
+          {step === 'email' ? (
+            <>
+              <h1 id="signin-heading">Sign in</h1>
+              <p className="auth-form-sub">
+                We&apos;ll email you a one-time code. No password needed.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1 id="signin-heading">Enter your code</h1>
+              <p className="auth-form-sub">
+                If {email.trim()} has an account, we sent it a sign-in code.
+              </p>
+            </>
+          )}
+
+          {error && (
+            <div className="alert" role="alert">
+              <p>{error}</p>
             </div>
-          </form>
-        ) : (
-          <form onSubmit={handleVerify}>
-            <p className="muted">
-              Signing in as <strong>{email.trim()}</strong>
-            </p>
-            <label className="field">
-              <span>Sign-in code</span>
-              <input
-                type="text"
-                name="code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                value={code}
-                onChange={(e) => setCode(e.target.value)}
-                disabled={busy}
-                required
-              />
-            </label>
-            <div className="actions">
-              <button type="submit" className="primary" disabled={busy}>
-                {busy ? 'Verifying…' : 'Sign in'}
+          )}
+
+          {step === 'email' ? (
+            <form onSubmit={handleRequestCode} noValidate>
+              <div className="field">
+                <label htmlFor="signin-email">Email</label>
+                <input
+                  id="signin-email"
+                  type="email"
+                  name="email"
+                  autoComplete="email"
+                  placeholder="you@company.com"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  disabled={busy}
+                  required
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                {busy ? 'Sending code…' : 'Send sign-in code'}
               </button>
-              <button type="button" className="link" onClick={handleChangeEmail} disabled={busy}>
-                Use a different email
+            </form>
+          ) : (
+            <form onSubmit={handleVerify} noValidate>
+              <div className="field">
+                <label htmlFor="signin-code">Sign-in code</label>
+                <input
+                  id="signin-code"
+                  type="text"
+                  name="code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  onChange={(e) => setCode(e.target.value)}
+                  disabled={busy}
+                  required
+                />
+              </div>
+              <button type="submit" className="btn btn-primary btn-block" disabled={busy}>
+                {busy ? 'Signing in…' : 'Sign in'}
               </button>
-            </div>
-          </form>
-        )}
-      </div>
+              <div className="auth-alt">
+                <button type="button" onClick={handleChangeEmail} disabled={busy}>
+                  Use a different email
+                </button>
+              </div>
+            </form>
+          )}
+        </div>
+      </section>
     </main>
   );
 }

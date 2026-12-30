@@ -234,10 +234,10 @@ export const api = {
 
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {
-    return `${err.message} (${err.code})`;
+    return err.message;
   }
   if (err instanceof Error) {
     return err.message;
   }
-  return 'Something went wrong';
+  return 'Something went wrong. Try again.';
 }

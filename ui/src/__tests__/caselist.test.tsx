@@ -79,7 +79,7 @@ describe('CaseList', () => {
 
     render(<CaseList orgId="org_1" onOpenCase={vi.fn()} onNewInvoice={vi.fn()} />);
 
-    expect(await screen.findByText('No cases yet.')).toBeInTheDocument();
+    expect(await screen.findByText('No cases yet')).toBeInTheDocument();
     expect(screen.queryByRole('table')).not.toBeInTheDocument();
   });
 
@@ -90,7 +90,7 @@ describe('CaseList', () => {
     vi.stubGlobal('fetch', fetchMock);
 
     render(<CaseList orgId="org_1" onOpenCase={vi.fn()} onNewInvoice={vi.fn()} />);
-    await screen.findByText('No cases yet.');
+    await screen.findByText('No cases yet');
 
     fireEvent.change(screen.getByLabelText('Filter by state'), {
       target: { value: 'past_due' },
@@ -102,7 +102,7 @@ describe('CaseList', () => {
         expect.objectContaining({ credentials: 'include' }),
       ),
     );
-    expect(await screen.findByText('No cases in state "past due".')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'No cases in past due' })).toBeInTheDocument();
   });
 
   it('shows the API error message when loading fails', async () => {

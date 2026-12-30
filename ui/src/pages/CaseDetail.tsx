@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { api, errorMessage } from '../api';
 import type { CaseDetailResponse } from '../api';
-import { formatDate, formatLabel, formatMoney } from '../format';
+import { formatDate, formatDatePart, formatLabel, formatMoney, formatTimePart } from '../format';
+import StateBadge from '../components/StateBadge';
 
 interface CaseDetailProps {
   orgId: string;
@@ -13,12 +14,12 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
   const [data, setData] = useState<CaseDetailResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    setData(null);
     api
       .getCase(orgId, caseId)
       .then((res) => {
@@ -33,125 +34,158 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
     return () => {
       cancelled = true;
     };
-  }, [orgId, caseId]);
+  }, [orgId, caseId, reloadKey]);
+
+  const outstanding = data
+    ? Math.max(0, data.invoice.amount_cents - data.invoice.paid_cents)
+    : 0;
 
   return (
-    <main className="page">
+    <div className="page">
+      <button type="button" className="back-link" onClick={onBack}>
+        Back to cases
+      </button>
+
       <div className="page-head">
         <div>
-          <button type="button" className="link" onClick={onBack}>
-            ← Back to cases
-          </button>
-          <h1>Case {caseId}</h1>
+          <div className="title-row">
+            <h1 className="page-title">
+              {data ? `Invoice ${data.invoice.number}` : `Case ${caseId}`}
+            </h1>
+            {data && <StateBadge state={data.case.state} />}
+          </div>
+          <p className="page-sub">
+            {data
+              ? `Case ${caseId} · Opened ${formatDate(data.case.opened_at)}`
+              : `Case ${caseId}`}
+          </p>
         </div>
       </div>
 
       {loading && (
-        <p className="muted" role="status">
-          Loading case…
-        </p>
+        <div aria-busy="true">
+          <span className="sr-only" role="status">
+            Loading case…
+          </span>
+          <div aria-hidden="true">
+            <div className="skeleton skeleton-title" />
+            <div className="panel panel-pad">
+              <div className="skeleton skeleton-block" />
+              <div className="skeleton skeleton-block" />
+            </div>
+          </div>
+        </div>
       )}
 
-      {error && (
-        <p role="alert" className="error">
-          {error}
-        </p>
+      {!loading && error && (
+        <div className="alert" role="alert">
+          <p>{error}</p>
+          <button
+            type="button"
+            className="btn btn-secondary"
+            onClick={() => setReloadKey((key) => key + 1)}
+          >
+            Try again
+          </button>
+        </div>
       )}
 
-      {data && (
+      {!loading && !error && data && (
         <>
-          <section className="card">
-            <h2>Invoice</h2>
-            <dl className="details">
+          <section className="panel detail-hero" aria-label="Invoice summary">
+            <div className="money-block">
+              <span className="field-label">Outstanding</span>
+              <span className="money-figure">
+                {formatMoney(outstanding, data.invoice.currency)}
+              </span>
+            </div>
+            <dl className="figure-list">
               <div>
-                <dt>Number</dt>
-                <dd className="mono">{data.invoice.number}</dd>
-              </div>
-              <div>
-                <dt>Status</dt>
-                <dd>{formatLabel(data.invoice.status)}</dd>
-              </div>
-              <div>
-                <dt>Amount</dt>
-                <dd>{formatMoney(data.invoice.amount_cents, data.invoice.currency)}</dd>
+                <dt>Invoice total</dt>
+                <dd className="num">
+                  {formatMoney(data.invoice.amount_cents, data.invoice.currency)}
+                </dd>
               </div>
               <div>
                 <dt>Paid</dt>
-                <dd>{formatMoney(data.invoice.paid_cents, data.invoice.currency)}</dd>
-              </div>
-              <div>
-                <dt>Outstanding</dt>
-                <dd>
-                  {formatMoney(
-                    Math.max(0, data.invoice.amount_cents - data.invoice.paid_cents),
-                    data.invoice.currency,
-                  )}
-                </dd>
+                <dd className="num">{formatMoney(data.invoice.paid_cents, data.invoice.currency)}</dd>
               </div>
               <div>
                 <dt>Due date</dt>
                 <dd>{formatDate(data.invoice.due_date)}</dd>
               </div>
-            </dl>
-          </section>
-
-          <section className="card">
-            <h2>Case</h2>
-            <dl className="details">
               <div>
-                <dt>State</dt>
-                <dd>
-                  <span className={`badge state-${data.case.state}`}>
-                    {formatLabel(data.case.state)}
-                  </span>
-                </dd>
-              </div>
-              <div>
-                <dt>Rung</dt>
-                <dd>{data.case.rung}</dd>
-              </div>
-              <div>
-                <dt>Autonomy</dt>
-                <dd>{formatLabel(data.case.autonomy)}</dd>
-              </div>
-              <div>
-                <dt>Next action</dt>
-                <dd>{formatDate(data.case.next_action_at)}</dd>
-              </div>
-              <div>
-                <dt>Opened</dt>
-                <dd>{formatDate(data.case.opened_at)}</dd>
+                <dt>Invoice status</dt>
+                <dd>{formatLabel(data.invoice.status)}</dd>
               </div>
             </dl>
           </section>
 
-          <section className="card">
-            <h2>Timeline</h2>
-            {data.transitions.length === 0 ? (
-              <p className="muted">No transitions recorded yet.</p>
-            ) : (
-              <ol className="timeline">
-                {data.transitions.map((t) => (
-                  <li key={t.id}>
-                    <div className="timeline-head">
-                      <span className="timeline-states">
-                        {t.from_state ? formatLabel(t.from_state) : '—'} →{' '}
-                        {formatLabel(t.to_state)}
-                      </span>
-                      <span className="muted">{formatDate(t.at)}</span>
-                    </div>
-                    <div className="timeline-meta">
-                      <span className="badge">{t.event}</span>
-                      <span className="muted">by {t.actor}</span>
-                    </div>
-                    {t.reason && <p className="timeline-reason">{t.reason}</p>}
-                  </li>
-                ))}
-              </ol>
-            )}
-          </section>
+          <div className="detail-grid">
+            <section className="panel panel-pad" aria-labelledby="timeline-heading">
+              <h2 className="panel-title" id="timeline-heading">
+                Timeline
+              </h2>
+              {data.transitions.length === 0 ? (
+                <p className="empty-inline">
+                  No transitions recorded yet. The case is still in its first state.
+                </p>
+              ) : (
+                <ol className="timeline">
+                  {data.transitions.map((t) => (
+                    <li className="timeline-item" key={t.id}>
+                      <div className="timeline-time">
+                        <span className="timeline-date">{formatDatePart(t.at)}</span>
+                        <span className="timeline-clock">{formatTimePart(t.at)}</span>
+                      </div>
+                      <div>
+                        <p className="timeline-change">
+                          {t.from_state ? formatLabel(t.from_state) : 'New case'}{' '}
+                          <span className="timeline-arrow">→</span>{' '}
+                          <strong>{formatLabel(t.to_state)}</strong>
+                        </p>
+                        <p className="timeline-meta">
+                          <span className="tag">{formatLabel(t.event)}</span>
+                          <span>by {t.actor}</span>
+                        </p>
+                        {t.reason && <p className="timeline-reason">{t.reason}</p>}
+                      </div>
+                    </li>
+                  ))}
+                </ol>
+              )}
+            </section>
+
+            <aside className="panel panel-pad" aria-labelledby="case-heading">
+              <h2 className="panel-title" id="case-heading">
+                Case details
+              </h2>
+              <dl className="facts">
+                <div>
+                  <dt>Next action due</dt>
+                  <dd>
+                    {data.case.next_action_at
+                      ? formatDate(data.case.next_action_at)
+                      : 'None scheduled'}
+                  </dd>
+                </div>
+                <div>
+                  <dt>Rung</dt>
+                  <dd className="num">{data.case.rung}</dd>
+                </div>
+                <div>
+                  <dt>Autonomy</dt>
+                  <dd>{formatLabel(data.case.autonomy)}</dd>
+                </div>
+                <div>
+                  <dt>Debtor</dt>
+                  <dd className="mono">{data.case.debtor_id}</dd>
+                </div>
+              </dl>
+            </aside>
+          </div>
         </>
       )}
-    </main>
+    </div>
   );
 }

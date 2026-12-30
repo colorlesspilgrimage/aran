@@ -6,7 +6,8 @@ import OrgPicker from './pages/OrgPicker';
 import CaseList from './pages/CaseList';
 import CaseDetail from './pages/CaseDetail';
 import NewInvoice from './pages/NewInvoice';
-import { formatLabel } from './format';
+import LedgerMark from './components/LedgerMark';
+import { roleLabel } from './format';
 
 type Route =
   | { name: 'orgs' }
@@ -57,7 +58,7 @@ export default function App() {
     try {
       await api.logout();
     } catch {
-      // Clearing local state regardless.
+      // Clear local state regardless.
     }
     setSession(null);
     setRoute({ name: 'orgs' });
@@ -65,10 +66,15 @@ export default function App() {
 
   if (!booted) {
     return (
-      <main className="auth-page">
-        <p className="muted" role="status">
+      <main className="boot">
+        <span className="boot-brand">
+          <LedgerMark size={28} />
+          aran
+        </span>
+        <span className="boot-bar" aria-hidden="true" />
+        <span className="sr-only" role="status">
           Loading…
-        </p>
+        </span>
       </main>
     );
   }
@@ -77,61 +83,110 @@ export default function App() {
     return <Login onLoggedIn={handleLoggedIn} />;
   }
 
-  const selectedOrg = route.name === 'orgs' ? undefined : session.orgs.find((o) => o.id === route.orgId);
-  const orgId = route.name === 'orgs' ? null : route.orgId;
+  const routeOrgId = route.name === 'orgs' ? null : route.orgId;
+  const currentOrg = routeOrgId ? session.orgs.find((o) => o.id === routeOrgId) : undefined;
+  const multipleOrgs = session.orgs.length > 1;
+  const onCases = route.name === 'cases' || route.name === 'case' || route.name === 'new-invoice';
 
   return (
-    <div className="app">
-      <header className="topbar">
-        <div className="topbar-left">
-          <span className="brand">aran</span>
-          {selectedOrg && (
-            <span className="org-context">
-              {selectedOrg.name} <span className="badge">{formatLabel(selectedOrg.role)}</span>
-            </span>
-          )}
+    <div className="shell">
+      <aside className="rail">
+        <div className="rail-brand">
+          <LedgerMark size={26} />
+          <div>
+            <span className="brand-name">aran</span>
+            <span className="brand-sub">Accounts receivable</span>
+          </div>
         </div>
-        <div className="topbar-right">
-          <span className="muted">{session.user.name || session.user.email}</span>
-          <button type="button" className="link" onClick={() => setRoute({ name: 'orgs' })}>
-            Switch org
-          </button>
-          <button type="button" className="link" onClick={handleLogout}>
+
+        {multipleOrgs ? (
+          <div className="rail-org">
+            <label className="rail-label" htmlFor="org-switch">
+              Organization
+            </label>
+            <select
+              id="org-switch"
+              className="rail-select"
+              value={routeOrgId ?? ''}
+              onChange={(e) => {
+                const id = e.target.value;
+                setRoute(id ? { name: 'cases', orgId: id } : { name: 'orgs' });
+              }}
+            >
+              <option value="">Choose an organization</option>
+              {session.orgs.map((o) => (
+                <option key={o.id} value={o.id}>
+                  {o.name}
+                </option>
+              ))}
+            </select>
+            {currentOrg && <span className="rail-role">Your role: {roleLabel(currentOrg.role)}</span>}
+          </div>
+        ) : (
+          <div className="rail-org">
+            <span className="rail-label">Organization</span>
+            <div className="rail-org-static">
+              <span className="rail-org-name">
+                {currentOrg?.name ?? session.orgs[0]?.name ?? 'No organization'}
+              </span>
+              {currentOrg && <span className="rail-role">Your role: {roleLabel(currentOrg.role)}</span>}
+            </div>
+          </div>
+        )}
+
+        {currentOrg && (
+          <nav className="rail-nav" aria-label="Main">
+            <button
+              type="button"
+              className="rail-nav-item"
+              aria-current={onCases ? 'page' : undefined}
+              onClick={() => setRoute({ name: 'cases', orgId: currentOrg.id })}
+            >
+              Cases
+            </button>
+          </nav>
+        )}
+
+        <div className="rail-foot">
+          <div className="rail-user">
+            <span className="rail-user-name">{session.user.name || session.user.email}</span>
+            {session.user.name && <span className="rail-user-email">{session.user.email}</span>}
+          </div>
+          <button type="button" className="rail-logout" onClick={handleLogout}>
             Log out
           </button>
         </div>
-      </header>
+      </aside>
 
-      {route.name === 'orgs' && (
-        <OrgPicker
-          orgs={session.orgs}
-          onSelect={(id) => setRoute({ name: 'cases', orgId: id })}
-        />
-      )}
+      <main className="workspace">
+        {route.name === 'orgs' && (
+          <OrgPicker orgs={session.orgs} onSelect={(id) => setRoute({ name: 'cases', orgId: id })} />
+        )}
 
-      {route.name === 'cases' && orgId && (
-        <CaseList
-          orgId={orgId}
-          onOpenCase={(caseId) => setRoute({ name: 'case', orgId, caseId })}
-          onNewInvoice={() => setRoute({ name: 'new-invoice', orgId })}
-        />
-      )}
+        {route.name === 'cases' && (
+          <CaseList
+            orgId={route.orgId}
+            onOpenCase={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
+            onNewInvoice={() => setRoute({ name: 'new-invoice', orgId: route.orgId })}
+          />
+        )}
 
-      {route.name === 'case' && orgId && (
-        <CaseDetail
-          orgId={orgId}
-          caseId={route.caseId}
-          onBack={() => setRoute({ name: 'cases', orgId })}
-        />
-      )}
+        {route.name === 'case' && (
+          <CaseDetail
+            orgId={route.orgId}
+            caseId={route.caseId}
+            onBack={() => setRoute({ name: 'cases', orgId: route.orgId })}
+          />
+        )}
 
-      {route.name === 'new-invoice' && orgId && (
-        <NewInvoice
-          orgId={orgId}
-          onCreated={(caseId) => setRoute({ name: 'case', orgId, caseId })}
-          onCancel={() => setRoute({ name: 'cases', orgId })}
-        />
-      )}
+        {route.name === 'new-invoice' && (
+          <NewInvoice
+            orgId={route.orgId}
+            onCreated={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
+            onCancel={() => setRoute({ name: 'cases', orgId: route.orgId })}
+          />
+        )}
+      </main>
     </div>
   );
 }
