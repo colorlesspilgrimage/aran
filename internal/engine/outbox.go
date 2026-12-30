@@ -49,6 +49,22 @@ func (e *Engine) deliverOutbox(ctx context.Context, now time.Time, caseFilter ty
 			_ = e.cfg.Repo.MarkOutbox(ctx, it.ID, "failed", now)
 			continue
 		}
+		// A do-not-contact entry is permanent: never send anything to the
+		// address again, regardless of which channel queued it.
+		if strings.EqualFold(string(contact.Kind), string(types.ContactEmail)) {
+			if dnc, derr := e.cfg.Repo.IsDNC(ctx, "email", strings.ToLower(strings.TrimSpace(contact.Value))); derr == nil && dnc {
+				_ = e.cfg.Repo.UpdateMessageStatus(ctx, msg.ID, "blocked")
+				_ = e.cfg.Repo.MarkOutbox(ctx, it.ID, "blocked", now)
+				_ = e.cfg.Repo.RecordFirewallBlock(ctx, types.FirewallBlock{
+					ID:        types.NewID("blk"),
+					MessageID: msg.ID,
+					Rule:      "recipient",
+					Detail:    "contact is on the do-not-contact register",
+					At:        now,
+				})
+				continue
+			}
+		}
 		if e.cfg.Mail == nil {
 			rep.addErr(fmt.Sprintf("send message %s: no mail transport configured", msg.ID))
 			_ = e.cfg.Repo.UpdateMessageStatus(ctx, msg.ID, "failed")
