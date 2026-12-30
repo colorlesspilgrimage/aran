@@ -399,7 +399,17 @@ func (rc *runCtx) raiseBudgetApproval(scope string, spent, limit int64) (types.A
 		"org_spent_micro": rc.orgSpent,
 		"org_limit_micro": rc.r.cfg.DailyBudgetMicro,
 	}
-	return rc.raiseApproval("budget_overrun", payload, "Model budget exhausted; review before continuing", nil)
+	apr, err := rc.raiseApproval("budget_overrun", payload, "Model budget exhausted; review before continuing", nil)
+	if err != nil {
+		return apr, err
+	}
+	// Pause automated scheduling on the case until a human reviews the overrun.
+	rc.c.NextActionAt = nil
+	rc.c.NextActionKind = "budget_overrun"
+	if updated, uerr := rc.r.cfg.Repo.UpdateCase(rc.ctx, rc.c); uerr == nil && updated.ID != "" {
+		rc.c = updated
+	}
+	return apr, nil
 }
 
 // ensureCanCall enforces MaxModelCalls and the per-run/per-org budgets before a

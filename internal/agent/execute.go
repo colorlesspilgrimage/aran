@@ -459,6 +459,59 @@ func termsProposal(t *Terms) negotiate.Proposal {
 	return np
 }
 
+// hasApprovedSettlement reports whether a human already approved settlement
+// terms matching np for this case.
+func (rc *runCtx) hasApprovedSettlement(np negotiate.Proposal) bool {
+	approvals, err := rc.r.cfg.Repo.ListApprovals(rc.ctx, types.ApprovalFilter{
+		CaseID: rc.c.ID,
+		State:  "approved",
+		Limit:  50,
+	})
+	if err != nil {
+		return false
+	}
+	for _, a := range approvals {
+		if a.Kind != GateSettlementOutsideMandate {
+			continue
+		}
+		var payload struct {
+			Proposal negotiate.Proposal `json:"proposal"`
+		}
+		if err := json.Unmarshal(a.Payload, &payload); err != nil {
+			continue
+		}
+		pr := payload.Proposal
+		if pr.TotalCents != np.TotalCents {
+			continue
+		}
+		pk := pr.Kind
+		if pk == "" {
+			pk = "lump"
+		}
+		nk := np.Kind
+		if nk == "" {
+			nk = "lump"
+		}
+		if pk != nk {
+			continue
+		}
+		if len(pr.Installments) != len(np.Installments) {
+			continue
+		}
+		match := true
+		for i := range pr.Installments {
+			if pr.Installments[i] != np.Installments[i] {
+				match = false
+				break
+			}
+		}
+		if match {
+			return true
+		}
+	}
+	return false
+}
+
 func (rc *runCtx) execSettlement(p ActionProposal) (string, string, error) {
 	if p.Terms == nil {
 		return "error", fmt.Sprintf("%s requires terms", p.Action), nil
@@ -470,6 +523,18 @@ func (rc *runCtx) execSettlement(p ActionProposal) (string, string, error) {
 		check.Allowed = false
 		check.NeedsApproval = true
 		check.Reasons = append(check.Reasons, "no current mandate")
+	}
+
+	// A human may have explicitly approved terms outside the mandate. When an
+	// approved settlement approval matches these exact terms, honour it.
+	if !check.Allowed && rc.hasApprovedSettlement(np) {
+		check.Allowed = true
+		check.NeedsApproval = false
+		check.Reasons = nil
+		check.WrittenOffCents = outstanding - np.TotalCents
+		if check.WrittenOffCents < 0 {
+			check.WrittenOffCents = 0
+		}
 	}
 
 	if rc.autonomy == types.AutonomyDraftOnly {

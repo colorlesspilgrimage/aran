@@ -160,6 +160,16 @@ func (e *Engine) recordInbound(ctx context.Context, in mail.Inbound) (InboundRes
 		// No state change; classified and stored only.
 
 	case "dispute":
+		disp := types.Dispute{
+			ID:       types.NewID("dsp"),
+			CaseID:   c.ID,
+			Reason:   disputeReason(in.Subject + " " + in.Body),
+			State:    "open",
+			OpenedAt: now,
+		}
+		if _, derr := e.cfg.Repo.CreateDispute(ctx, disp); derr != nil {
+			return res, fmt.Errorf("record dispute: %w", derr)
+		}
 		dec, tr, _, terr := e.applyTransition(ctx, c, types.EvDisputeOpened, domain.Facts{
 			Dispute:    true,
 			ReplyHuman: true,
@@ -234,6 +244,10 @@ func (e *Engine) recordInbound(ctx context.Context, in mail.Inbound) (InboundRes
 		}
 
 	default:
+		if intent == "other" {
+			// An unrecognised message changes nothing: no transition, no send.
+			break
+		}
 		dec, tr, _, terr := e.applyTransition(ctx, c, types.EvHumanReply, domain.Facts{
 			ReplyHuman:   true,
 			ReplyHostile: false,
@@ -322,6 +336,24 @@ func (e *Engine) matchInbound(ctx context.Context, in mail.Inbound) (types.Case,
 		}
 	}
 	return types.Case{}, false, nil
+}
+
+func disputeReason(text string) string {
+	low := strings.ToLower(text)
+	switch {
+	case strings.Contains(low, "deliver"):
+		return "not_delivered"
+	case strings.Contains(low, "already paid"):
+		return "already_paid"
+	case strings.Contains(low, "quality"), strings.Contains(low, "broken"), strings.Contains(low, "defect"):
+		return "quality"
+	case strings.Contains(low, "wrong amount"), strings.Contains(low, "overcharg"), strings.Contains(low, "incorrect"):
+		return "wrong_amount"
+	case strings.Contains(low, "never ordered"), strings.Contains(low, "didn't order"), strings.Contains(low, "did not order"):
+		return "never_ordered"
+	default:
+		return "other"
+	}
 }
 
 func (e *Engine) findCaseByToken(ctx context.Context, token string) (types.Case, bool, error) {

@@ -132,11 +132,21 @@ func nonTerminalStates() []types.CaseState {
 // the transition. A gated decision (dec.Gate != "") is returned without
 // recording anything so the caller can raise an approval instead.
 func (e *Engine) applyTransition(ctx context.Context, c types.Case, ev types.Event, f domain.Facts, actor, reason string, now time.Time) (domain.Decision, *types.CaseTransition, types.Case, error) {
+	return e.applyTransitionGate(ctx, c, ev, f, actor, reason, now, false)
+}
+
+// applyTransitionApproved records a transition whose gate was cleared by an
+// approved human decision.
+func (e *Engine) applyTransitionApproved(ctx context.Context, c types.Case, ev types.Event, f domain.Facts, actor, reason string, now time.Time) (domain.Decision, *types.CaseTransition, types.Case, error) {
+	return e.applyTransitionGate(ctx, c, ev, f, actor, reason, now, true)
+}
+
+func (e *Engine) applyTransitionGate(ctx context.Context, c types.Case, ev types.Event, f domain.Facts, actor, reason string, now time.Time, approved bool) (domain.Decision, *types.CaseTransition, types.Case, error) {
 	dec, err := domain.Apply(c, ev, f)
 	if err != nil {
 		return domain.Decision{}, nil, c, err
 	}
-	if dec.Gate != "" {
+	if dec.Gate != "" && !approved {
 		return dec, nil, c, nil
 	}
 	if actor == "" {
@@ -162,6 +172,23 @@ func (e *Engine) applyTransition(ctx context.Context, c types.Case, ev types.Eve
 	updated, err := e.cfg.Repo.RecordTransition(ctx, tr)
 	if err != nil {
 		return dec, nil, c, err
+	}
+	// Holds remember the state they can later resume to.
+	if dec.To == types.StateOnHold && c.State != types.StateOnHold && updated.PrevState == "" {
+		updated.PrevState = c.State
+		if fixed, uerr := e.cfg.Repo.UpdateCase(ctx, updated); uerr == nil {
+			updated = fixed
+		}
+	}
+	// Apply the table-driven effects of the decision.
+	for _, eff := range dec.Effects {
+		switch eff {
+		case domain.EffectIncrementRung:
+			updated.Rung++
+			if fixed, uerr := e.cfg.Repo.UpdateCase(ctx, updated); uerr == nil {
+				updated = fixed
+			}
+		}
 	}
 	// A terminal case has nothing left to schedule.
 	if updated.State.Terminal() && updated.NextActionAt != nil {
@@ -228,10 +255,14 @@ func (e *Engine) Tick(ctx context.Context) (Report, error) {
 
 	e.sweepOverdue(ctx, pb, now, &rep)
 	e.runLadder(ctx, pb, now, "system", &rep)
-	e.deliverOutbox(ctx, now, "", &rep)
+	e.processPTPs(ctx, now, &rep)
+	e.processDisputes(ctx, now, &rep)
+	e.processApprovals(ctx, now, &rep)
+	e.processDiscovery(ctx, now, &rep)
 	if e.cfg.Inbound != nil {
 		e.pollInbound(ctx, now, &rep)
 	}
+	e.deliverOutbox(ctx, now, "", &rep)
 	return rep, nil
 }
 
@@ -409,6 +440,12 @@ func (e *Engine) RecordPayment(ctx context.Context, in PaymentInput) (PaymentRes
 			facts.TermsMet = true
 		}
 	}
+	if c.State == types.StatePTPActive && ev == types.EvPaymentFull {
+		if ptp, perr := e.cfg.Repo.OpenPTP(ctx, c.ID); perr == nil {
+			ev = types.EvPTPKept
+			facts.PTPDate = &ptp.DueDate
+		}
+	}
 
 	dec, tr, updated, err := e.applyTransition(ctx, c, ev, facts, actor, "payment recorded", now)
 	if err != nil {
@@ -418,6 +455,40 @@ func (e *Engine) RecordPayment(ctx context.Context, in PaymentInput) (PaymentRes
 		return res, err
 	}
 	if dec.Gate != "" {
+		return res, nil
+	}
+	// A promise kept is closed out once the payment transitions the case.
+	if ev == types.EvPTPKept {
+		if ptp, perr := e.cfg.Repo.OpenPTP(ctx, c.ID); perr == nil {
+			_ = e.cfg.Repo.UpdatePTPState(ctx, ptp.ID, "kept")
+		}
+	}
+	// A settlement met by payment writes off the agreed remainder and closes
+	// the settlement out; the invoice has no balance left.
+	if ev == types.EvSettlementMet && tr != nil {
+		newWritten := inv.WrittenOffCents + outstanding
+		if newWritten > inv.AmountCents {
+			newWritten = inv.AmountCents
+		}
+		if uerr := e.cfg.Repo.UpdateInvoiceTotals(ctx, inv.ID, newPaid, newWritten, "paid"); uerr != nil {
+			return res, uerr
+		}
+		inv.WrittenOffCents = newWritten
+		inv.Status = "paid"
+		res.Invoice = inv
+		if ss, serr := e.cfg.Repo.ListSettlements(ctx, c.ID); serr == nil {
+			for _, s := range ss {
+				if s.State == "voided" {
+					continue
+				}
+				if s.TotalCents > 0 && newPaid >= s.TotalCents {
+					s.State = "completed"
+					_, _ = e.cfg.Repo.UpdateSettlement(ctx, s)
+				}
+			}
+		}
+		res.Transition = tr
+		res.Case = updated
 		return res, nil
 	}
 	res.Transition = tr

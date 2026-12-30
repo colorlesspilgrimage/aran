@@ -74,6 +74,38 @@ func (o *Org) GetDebtor(ctx context.Context, id types.ID) (types.Debtor, error) 
 	return d, nil
 }
 
+// AppendDebtorNote appends a line to the debtor's notes/history.
+func (o *Org) AppendDebtorNote(ctx context.Context, debtorID types.ID, note string) error {
+	if err := o.ready(); err != nil {
+		return err
+	}
+	note = strings.TrimSpace(note)
+	if note == "" {
+		return nil
+	}
+	d, err := o.GetDebtor(ctx, debtorID)
+	if err != nil {
+		return err
+	}
+	notes := strings.TrimSpace(d.Notes)
+	if notes != "" {
+		notes += "\n"
+	}
+	notes += note
+	res, err := o.db.ExecContext(ctx, `UPDATE debtor SET notes = ? WHERE id = ?`, notes, string(debtorID))
+	if err != nil {
+		return fmt.Errorf("store: append debtor note: %w", err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return notFound("debtor " + debtorID.String())
+	}
+	return nil
+}
+
 func (o *Org) ListDebtors(ctx context.Context, limit, offset int) ([]types.Debtor, error) {
 	if err := o.ready(); err != nil {
 		return nil, err

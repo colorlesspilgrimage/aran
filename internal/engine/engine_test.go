@@ -412,6 +412,36 @@ func (f *fakeRepo) UpdateInvoiceTotals(ctx context.Context, invoiceID types.ID, 
 func (f *fakeRepo) ListSettlements(ctx context.Context, caseID types.ID) ([]types.Settlement, error) {
 	return nil, nil
 }
+func (f *fakeRepo) ListApprovals(ctx context.Context, filter types.ApprovalFilter) ([]types.Approval, error) {
+	out := []types.Approval{}
+	for _, a := range f.approvals {
+		if filter.CaseID != "" && a.CaseID != filter.CaseID {
+			continue
+		}
+		if filter.State != "" && a.State != filter.State {
+			continue
+		}
+		out = append(out, a)
+	}
+	return out, nil
+}
+func (f *fakeRepo) IsDNC(ctx context.Context, scope, valueNorm string) (bool, error) {
+	return false, nil
+}
+func (f *fakeRepo) RecordFirewallBlock(ctx context.Context, b types.FirewallBlock) error { return nil }
+func (f *fakeRepo) CreateDispute(ctx context.Context, d types.Dispute) (types.Dispute, error) {
+	if d.ID == "" {
+		d.ID = types.NewID("dsp")
+	}
+	return d, nil
+}
+func (f *fakeRepo) ListDisputes(ctx context.Context, caseID types.ID) ([]types.Dispute, error) {
+	return nil, nil
+}
+func (f *fakeRepo) OpenPTP(ctx context.Context, caseID types.ID) (types.PTP, error) {
+	return types.PTP{}, errors.New("no open ptp")
+}
+func (f *fakeRepo) UpdatePTPState(ctx context.Context, id types.ID, state string) error { return nil }
 func (f *fakeRepo) CreateApproval(ctx context.Context, a types.Approval) (types.Approval, error) {
 	if a.IdempotencyKey != "" {
 		if id, ok := f.aprByKey[a.IdempotencyKey]; ok {
