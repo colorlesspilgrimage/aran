@@ -112,6 +112,7 @@ caps noted below). IDs are opaque prefixed strings (`org_`, `usr_`, `case_`,
 | `POST /api/orgs` | any authenticated user | `{"name":"Acme"}` | `201 {"org":{"id","name","created_at"}}`; creates owner membership and migrates org DB; `400 invalid_name` |
 | `POST /api/orgs/{org}/invites` | owner | `{"email":"...","role":"owner\|approver\|viewer"}` | `201 {"invite":{"id","email","role","expires_at"}}`; in `-dev` also `"token"`; `400 invalid_email\|invalid_role` |
 | `POST /api/invites/{token}/accept` | authenticated | — | `200 {"membership":{...}}`; `404 not_found`; `409 invite_accepted`; `410 invite_expired` |
+| `GET /invite/{token}` | public | — | `302` to `/ui/?invite={token}`; the SPA shows the accept screen after sign-in. Invite emails in non-dev mode link here and are sent through the org's configured mail sender (`503 mail_unavailable` when no mailbox is configured, `502 mail_send_failed` on transport error). |
 | `POST /api/orgs/{org}/tokens` | owner | `{"name":"ci"}` | `201 {"id","name","token"}` (raw token shown once); `400 invalid_name` |
 
 ## Cases
@@ -275,7 +276,7 @@ presence) and sealed with the master key bound to the org id.
 | Method & path | Role | Request | Response / errors |
 |---|---|---|---|
 | `GET /api/orgs/{org}/mail` | viewer | — | `200 {"mail":null}` or `{"mail":{"kind","address","meta","has_secret"}}` |
-| `PUT /api/orgs/{org}/mail` | approver | `{"kind":"gmail\|smtp","address":"billing@example.com","secret":<any JSON>,"meta":<any JSON>}` | `200 {"mail":view}`; `400 invalid_kind\|invalid_address` (API currently accepts `gmail` or `smtp`) |
+| `PUT /api/orgs/{org}/mail` | approver | `{"kind":"gmail\|smtp","address":"billing@example.com","secret":<any JSON>,"meta":<any JSON>}` | `200 {"mail":view}`; `400 invalid_kind\|invalid_address` (API currently accepts `gmail` or `smtp`). For `smtp`, `secret` is `{"host","port","username","password","from","imap_host","imap_port","imap_username","imap_password","imap_tls"}`: SMTP sends outbound mail and the IMAP fields (host required, port default 993, `imap_tls` one of `tls` default / `starttls` / `none` for tests) let the poller read replies. |
 | `DELETE /api/orgs/{org}/mail` | approver | — | `204` (idempotent) |
 | `POST /api/orgs/{org}/mail/test` | approver | — | `200 {"ok":true}` or `200 {"ok":false,"error":"..."}`; `404 not_found` |
 
@@ -331,3 +332,10 @@ Sample payload:
  "from":"past_due","invoice_number":"INV-800","reason":"payment recorded",
  "state":"paid_late","to":"paid_late","transition_event":"payment_full"}
 ```
+
+## Inbound
+
+| Method & path | Role | Request | Response / errors |
+|---|---|---|---|
+| `GET /api/orgs/{org}/inbound/unmatched` | viewer | `?limit=` (default 50) | `200 {"unmatched":[{"id","from_addr","to_addr","subject","body_text","message_id","in_reply_to","received_at","reason","created_at"}]}` newest first; replies that match no case are stored here by the poller and never dropped |
+| `DELETE /api/orgs/{org}/inbound/unmatched/{id}` | approver | — | `204`; `404 not_found` |

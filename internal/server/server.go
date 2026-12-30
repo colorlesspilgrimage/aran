@@ -13,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
 	"strings"
 	"time"
@@ -258,6 +259,12 @@ func (s *Server) routes() {
 		http.Redirect(w, r, "/ui/", http.StatusFound)
 	})
 	m.HandleFunc("GET /ui/", s.handleUI)
+	// Invite emails link to /invite/<token>; hand the token to the SPA, which
+	// shows the accept screen after sign-in.
+	m.HandleFunc("GET /invite/{token}", func(w http.ResponseWriter, r *http.Request) {
+		tok := r.PathValue("token")
+		http.Redirect(w, r, "/ui/?invite="+url.QueryEscape(tok), http.StatusFound)
+	})
 	m.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/ui/", http.StatusFound)
 	})

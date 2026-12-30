@@ -435,6 +435,19 @@ export interface DNCResponse {
   entry: DNCEntry;
 }
 
+export interface UnmatchedInboundRow {
+  id: string;
+  from_addr: string;
+  to_addr: string;
+  subject: string;
+  body_text: string;
+  message_id: string;
+  in_reply_to: string;
+  received_at: string;
+  reason: string;
+  created_at: string;
+}
+
 export interface DNCCreateRequest {
   scope: string;
   value_norm: string;
@@ -769,6 +782,13 @@ export const api = {
     return request<MeResponse>('GET', '/api/me');
   },
 
+  acceptInvite(token: string): Promise<{ membership: { org_id: string; role: string } }> {
+    return request<{ membership: { org_id: string; role: string } }>(
+      'POST',
+      `/api/invites/${encodeURIComponent(token)}/accept`,
+    );
+  },
+
   createOrg(body: CreateOrgRequest): Promise<CreateOrgResponse> {
     return request<CreateOrgResponse>('POST', '/api/orgs', body);
   },
@@ -1078,6 +1098,20 @@ export const api = {
 
   listDnc(orgId: string): Promise<DNCListResponse> {
     return request<DNCListResponse>('GET', orgPath(orgId, '/dnc'));
+  },
+
+  listUnmatchedInbound(orgId: string): Promise<{ unmatched: UnmatchedInboundRow[] }> {
+    return request<{ unmatched: UnmatchedInboundRow[] }>(
+      'GET',
+      orgPath(orgId, '/inbound/unmatched'),
+    );
+  },
+
+  deleteUnmatchedInbound(orgId: string, id: string): Promise<void> {
+    return request<void>(
+      'DELETE',
+      orgPath(orgId, `/inbound/unmatched/${encodeURIComponent(id)}`),
+    );
   },
 
   addDnc(orgId: string, body: DNCCreateRequest): Promise<DNCResponse> {
