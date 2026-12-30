@@ -14,6 +14,7 @@ type ControlRepo interface {
 	UserByEmail(ctx context.Context, email string) (types.User, error)
 	UserByID(ctx context.Context, id types.ID) (types.User, error)
 
+	// CreateOrg creates the org and its owner membership in one transaction.
 	CreateOrg(ctx context.Context, name string, ownerID types.ID) (types.Org, error)
 	AddMembership(ctx context.Context, orgID, userID types.ID, role types.Role) error
 	Membership(ctx context.Context, orgID, userID types.ID) (types.Membership, error)

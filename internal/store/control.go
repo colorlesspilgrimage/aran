@@ -203,6 +203,53 @@ func (c *Control) OrgsForUser(ctx context.Context, userID types.ID) ([]types.Org
 	return orgs, nil
 }
 
+// ListOrgs returns every org in the control database, oldest first. It is an
+// additive helper on the concrete store (not part of ControlRepo) used by the
+// admin and migrate commands.
+func (c *Control) ListOrgs(ctx context.Context) ([]types.Org, error) {
+	if c == nil || c.db == nil {
+		return nil, errors.New("store: control database is not open")
+	}
+	rows, err := c.db.QueryContext(ctx, `SELECT id, name, created_at, rowid FROM org`)
+	if err != nil {
+		return nil, fmt.Errorf("store: list orgs: %w", err)
+	}
+	defer rows.Close()
+
+	type orgRow struct {
+		org   types.Org
+		rowid int64
+	}
+	var out []orgRow
+	for rows.Next() {
+		var id, name, created string
+		var rowid int64
+		if err := rows.Scan(&id, &name, &created, &rowid); err != nil {
+			return nil, fmt.Errorf("store: scan org: %w", err)
+		}
+		t, err := parseTime(created)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, orgRow{org: types.Org{ID: types.ID(id), Name: name, CreatedAt: t}, rowid: rowid})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		a, b := out[i], out[j]
+		if !a.org.CreatedAt.Equal(b.org.CreatedAt) {
+			return a.org.CreatedAt.Before(b.org.CreatedAt)
+		}
+		return a.rowid < b.rowid
+	})
+	orgs := make([]types.Org, len(out))
+	for i := range out {
+		orgs[i] = out[i].org
+	}
+	return orgs, nil
+}
+
 func (c *Control) CreateSession(ctx context.Context, userID types.ID, tokenHash string, expires time.Time) error {
 	if c == nil || c.db == nil {
 		return errors.New("store: control database is not open")

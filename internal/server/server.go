@@ -172,7 +172,7 @@ var (
 )
 
 func isNotFound(err error) bool {
-	if errors.Is(err, sql.ErrNoRows) {
+	if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
 		return true
 	}
 	msg := strings.ToLower(err.Error())

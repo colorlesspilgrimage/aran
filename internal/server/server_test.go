@@ -103,6 +103,7 @@ func (f *fakeControl) CreateOrg(ctx context.Context, name string, ownerID types.
 	f.orgs[o.ID] = o
 	f.orgOrder = append(f.orgOrder, o.ID)
 	f.repos[o.ID] = newFakeOrg()
+	f.memberships[memKey(o.ID, ownerID)] = types.RoleOwner
 	return o, nil
 }
 
@@ -1018,7 +1019,7 @@ func TestInvoiceAndCaseCreation(t *testing.T) {
 	}
 }
 
-func TestTransitionNotImplemented(t *testing.T) {
+func TestTransitionEndpoint(t *testing.T) {
 	e := newTestEnv(t, true)
 	owner := e.seedUser("owner@example.com")
 	org := e.seedOrg("Acme", owner)
@@ -1032,21 +1033,50 @@ func TestTransitionNotImplemented(t *testing.T) {
 	}, cookie, "")
 	caseID := decodeBody(t, rec)["case"].(map[string]any)["id"].(string)
 
+	// Paid in full on the due date -> paid_on_time, 200 with the updated case.
 	rec = e.do(http.MethodPost, base+"/cases/"+caseID+"/transitions", map[string]any{
 		"event":      "payment_full",
 		"reason":     "paid in full",
 		"paid_cents": 5000,
 		"paid_at":    "2026-01-01T10:00:00Z",
 	}, cookie, "")
-	if code := wantError(t, rec, http.StatusNotImplemented); code != "not_implemented" {
-		t.Fatalf("transition error code = %q", code)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("transition = %d body %s", rec.Code, rec.Body.String())
+	}
+	body := decodeBody(t, rec)
+	if got := body["case"].(map[string]any)["state"]; got != "paid_on_time" {
+		t.Fatalf("state = %v, want paid_on_time", got)
+	}
+	tr := body["transition"].(map[string]any)
+	if tr["from_state"] != "open" || tr["to_state"] != "paid_on_time" {
+		t.Fatalf("transition = %v", tr)
 	}
 
-	// Missing event is a 400 before hitting the domain stub.
-	rec = e.do(http.MethodPost, base+"/cases/"+caseID+"/transitions", map[string]any{"reason": "x"}, cookie, "")
+	// A closed case refuses further transitions.
+	rec = e.do(http.MethodPost, base+"/cases/"+caseID+"/transitions", map[string]any{
+		"event": "payment_full", "reason": "again",
+	}, cookie, "")
+	if code := wantError(t, rec, http.StatusConflict); code != "terminal_state" {
+		t.Fatalf("terminal error code = %q", code)
+	}
+
+	// An event with no legal transition for the current state is a 409.
+	rec = e.do(http.MethodPost, base+"/invoices", map[string]any{
+		"number": "INV-2", "debtor_id": debtorID, "amount_cents": 5000, "due_date": "2026-01-01",
+	}, cookie, "")
+	case2 := decodeBody(t, rec)["case"].(map[string]any)["id"].(string)
+	rec = e.do(http.MethodPost, base+"/cases/"+case2+"/transitions", map[string]any{
+		"event": "settlement_accepted", "reason": "nope",
+	}, cookie, "")
+	if code := wantError(t, rec, http.StatusConflict); code != "no_transition" {
+		t.Fatalf("no-transition code = %q", code)
+	}
+
+	// Missing event is a 400.
+	rec = e.do(http.MethodPost, base+"/cases/"+case2+"/transitions", map[string]any{"reason": "x"}, cookie, "")
 	wantError(t, rec, http.StatusBadRequest)
 	// Bad paid_at is a 400.
-	rec = e.do(http.MethodPost, base+"/cases/"+caseID+"/transitions", map[string]any{
+	rec = e.do(http.MethodPost, base+"/cases/"+case2+"/transitions", map[string]any{
 		"event": "payment_full", "paid_at": "not-a-time",
 	}, cookie, "")
 	wantError(t, rec, http.StatusBadRequest)

@@ -43,10 +43,6 @@ func (s *Server) handleCreateOrg(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if err := s.ctrl.AddMembership(ctx, org.ID, p.user.ID, types.RoleOwner); err != nil {
-		s.fail(w, err)
-		return
-	}
 	repo, err := s.opener.OpenOrgRepo(ctx, org.ID)
 	if err != nil {
 		s.fail(w, err)
@@ -347,6 +343,8 @@ func (s *Server) handleTransition(w http.ResponseWriter, r *http.Request) {
 			writeError(w, http.StatusNotImplemented, "not_implemented", "domain state machine not implemented")
 		case errors.Is(err, domain.ErrNoTransition):
 			writeError(w, http.StatusConflict, "no_transition", "no legal transition for this event")
+		case errors.Is(err, domain.ErrTerminalState):
+			writeError(w, http.StatusConflict, "terminal_state", "case is closed; no further transitions")
 		default:
 			s.fail(w, err)
 		}

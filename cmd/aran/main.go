@@ -220,9 +220,6 @@ func adminCreateOrg(args []string) error {
 	if err != nil {
 		return err
 	}
-	if err := ctrl.AddMembership(ctx, org.ID, owner.ID, types.RoleOwner); err != nil {
-		return err
-	}
 	o, err := ctrl.OpenOrg(ctx, org.ID)
 	if err != nil {
 		return err
