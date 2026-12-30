@@ -125,6 +125,9 @@ func (o *Org) CreateDebtor(ctx context.Context, d types.Debtor) (types.Debtor, e
 func (o *Org) GetDebtor(ctx context.Context, id types.ID) (types.Debtor, error) {
 	return types.Debtor{}, ErrNotImplemented
 }
+func (o *Org) ListDebtors(ctx context.Context, limit, offset int) ([]types.Debtor, error) {
+	return nil, ErrNotImplemented
+}
 func (o *Org) CreateInvoice(ctx context.Context, inv types.Invoice) (types.Invoice, error) {
 	return types.Invoice{}, ErrNotImplemented
 }

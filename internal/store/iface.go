@@ -43,6 +43,7 @@ type Opener interface {
 type OrgRepo interface {
 	CreateDebtor(ctx context.Context, d types.Debtor) (types.Debtor, error)
 	GetDebtor(ctx context.Context, id types.ID) (types.Debtor, error)
+	ListDebtors(ctx context.Context, limit, offset int) ([]types.Debtor, error)
 
 	CreateInvoice(ctx context.Context, inv types.Invoice) (types.Invoice, error)
 	GetInvoice(ctx context.Context, id types.ID) (types.Invoice, error)
