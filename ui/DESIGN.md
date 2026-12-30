@@ -106,6 +106,13 @@ components:
     textColor: "{colors.neutral-fg}"
     backgroundColor: "{colors.neutral-bg}"
     rounded: "{rounded.sm}"
+  notice:
+    textColor: "{colors.attention-fg}"
+    backgroundColor: "{colors.attention-bg}"
+    rounded: "{rounded.sm}"
+  kpi:
+    backgroundColor: "{colors.surface}"
+    rounded: "{rounded.md}"
 ---
 
 ## Overview
@@ -140,7 +147,7 @@ Body and supporting prose stay under 68ch; helper and empty-state text stays und
 
 The app shell is a 236px sticky rail beside a fluid workspace capped at 1160px, padded with space steps 6/8 on desktop and 5/7 on mobile. Below 820px the rail becomes a wrapped top bar and the shell stacks; below 980px form and detail two-column layouts collapse to one column; below 560px paired form fields stack and touch controls grow to 44px.
 
-Two-column work surfaces use a content column plus a 300px note column (invoice form) or a 1fr/1.4fr money hero above a timeline and case-details grid. Leave more space above a heading than below it. Tables keep all columns and scroll horizontally on narrow screens rather than hiding data.
+Two-column work surfaces use a content column plus a 300px note column (invoice form, import page) or a 1fr/1.4fr money hero above a two-column work grid: a main column (thread, payments, timeline) beside a 300px aside (approvals, contacts, case details). The dashboard pairs a KPI row of sibling panels (auto-fit, 168px minimum) above stacked aging and recent-case panels. Settings content sits in a single 760px column with the tab bar above it. Leave more space above a heading than below it. Tables keep all columns and scroll horizontally on narrow screens rather than hiding data.
 
 ## Shapes
 
@@ -159,7 +166,14 @@ Errors name the problem and the recovery next to the field that caused it, and s
 - **Panels:** sibling panels on the paper ground; never nest cards. Section titles sit inside the panel at the top.
 - **Table:** subtle header tint, hairline row separators, hover tint, right-aligned numeric columns, case id as the row link with opened date beneath.
 - **Timeline:** a 132px time column beside the transition ("open → past due"), event tag, actor, and reason; entries separated by hairlines, newest last. No vertical rail or one-sided bar.
-- **States:** every async surface has loading, error with "Try again", and empty states; errors use `role="alert"`. Focus rings are a 2px outline offset 2px, or an inset outline on form controls.
+- **Thread:** messages in chronological order inside the case's Thread panel; outbound messages sit left on `surface-subtle`, inbound messages sit right on `neutral-bg` with a `neutral-line` border, so direction never relies on colour alone. Each message leads with its direction ("To debtor", "From debtor"), a humanised status tag ("Delivered", "Received", "Draft"), and the timestamp, then subject and body.
+- **Record list:** approvals, contacts, promises, and settlements share one compact list pattern: hairline-separated items with a title row (title plus tone badge) and caption metadata. Approval actions sit below the item; only pending approvals show Approve and Refuse.
+- **KPI row:** dashboard metrics are sibling panels, not nested cards: caption label, `page`-sized figure with tabular numerals, caption hint. No colour-coding of metrics; the figure carries the emphasis.
+- **Notice:** an inline attention panel (`attention-bg`, `attention-line`, `attention-fg`) with a badge and a short explanation, used when the legal pack is unreviewed. Prose inside stays under 68ch.
+- **Tabs:** settings sections use a horizontal tab bar with a hairline underline; the selected tab takes the accent colour and a 2px bottom border. Arrow keys, Home, and End move between tabs.
+- **Ladder editor:** reminder ladder rows are a five-column grid (level, days after due, template, channel, remove). Column labels appear once above the rows on wide screens; below 720px each row becomes a bordered block with a visible label above every field. The last remaining rung cannot be removed.
+- **Read-only fields:** inputs whose value comes from elsewhere (jurisdiction) use the subtle surface fill and muted text rather than editing affordance.
+- **States:** every async surface has loading, error with "Try again", and empty states; errors use `role="alert"`. Inline success confirmations use a `role="status"` line in `good-fg`. Focus rings are a 2px outline offset 2px, or an inset outline on form controls.
 
 ## Do's and Don'ts
 
