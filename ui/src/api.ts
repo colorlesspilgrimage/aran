@@ -435,6 +435,41 @@ export interface DNCCreateRequest {
   reason: string;
 }
 
+export interface CreateOrgRequest {
+  name: string;
+}
+
+export interface CreateOrgResponse {
+  org: Org;
+  role: string;
+}
+
+export interface ReportSummaryResponse {
+  metrics: Metrics;
+  aging: AgingBucket[];
+  range: { from: string; to: string };
+}
+
+export interface NotifyApprovalResponse {
+  sent: boolean;
+  to: string;
+}
+
+export interface PaymentLink {
+  id: string;
+  url: string;
+  amount_cents: number;
+}
+
+export interface PaymentLinkRequest {
+  amount_cents: number;
+  success_url?: string;
+}
+
+export interface PaymentLinkResponse {
+  link: PaymentLink;
+}
+
 export interface CaseDetailResponse {
   case: CaseRow;
   invoice: Invoice;
@@ -712,6 +747,10 @@ export const api = {
     return request<MeResponse>('GET', '/api/me');
   },
 
+  createOrg(body: CreateOrgRequest): Promise<CreateOrgResponse> {
+    return request<CreateOrgResponse>('POST', '/api/orgs', body);
+  },
+
   listCases(orgId: string, state?: string): Promise<CaseListResponse> {
     const query = state ? `?state=${encodeURIComponent(state)}` : '';
     return request<CaseListResponse>('GET', orgPath(orgId, `/cases${query}`));
@@ -750,6 +789,11 @@ export const api = {
 
   getMetrics(orgId: string): Promise<MetricsResponse> {
     return request<MetricsResponse>('GET', orgPath(orgId, '/metrics'));
+  },
+
+  getReportSummary(orgId: string, from: string, to: string): Promise<ReportSummaryResponse> {
+    const query = `?from=${encodeURIComponent(from)}&to=${encodeURIComponent(to)}`;
+    return request<ReportSummaryResponse>('GET', orgPath(orgId, `/reports/summary${query}`));
   },
 
   engineTick(orgId: string): Promise<RunResponse> {
@@ -804,6 +848,30 @@ export const api = {
     return request<DecideApprovalResponse>(
       'POST',
       orgPath(orgId, `/approvals/${encodeURIComponent(approvalId)}/decide`),
+      body,
+    );
+  },
+
+  notifyApproval(
+    orgId: string,
+    approvalId: string,
+    to: string,
+  ): Promise<NotifyApprovalResponse> {
+    return request<NotifyApprovalResponse>(
+      'POST',
+      orgPath(orgId, `/approvals/${encodeURIComponent(approvalId)}/notify`),
+      { to },
+    );
+  },
+
+  createPaymentLink(
+    orgId: string,
+    caseId: string,
+    body: PaymentLinkRequest,
+  ): Promise<PaymentLinkResponse> {
+    return request<PaymentLinkResponse>(
+      'POST',
+      orgPath(orgId, `/cases/${encodeURIComponent(caseId)}/payment-link`),
       body,
     );
   },
@@ -986,6 +1054,22 @@ export const api = {
     return request<DNCResponse>('POST', orgPath(orgId, '/dnc'), body);
   },
 };
+
+export function exportCasesCsvUrl(orgId: string): string {
+  return orgPath(orgId, '/export/cases.csv');
+}
+
+export function exportInvoicesCsvUrl(orgId: string): string {
+  return orgPath(orgId, '/export/invoices.csv');
+}
+
+export function exportPaymentsCsvUrl(orgId: string): string {
+  return orgPath(orgId, '/export/payments.csv');
+}
+
+export function exportZipUrl(orgId: string): string {
+  return orgPath(orgId, '/export.zip');
+}
 
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) {

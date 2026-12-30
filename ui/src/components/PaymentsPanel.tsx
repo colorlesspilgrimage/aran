@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
-import { api, errorMessage } from '../api';
-import type { Invoice, Payment } from '../api';
+import { ApiError, api, errorMessage } from '../api';
+import type { Invoice, Payment, PaymentLink } from '../api';
 import { formatDate, formatMoney, paymentMethodLabel, todayDate } from '../format';
 
 interface PaymentsPanelProps {
@@ -43,8 +43,48 @@ export default function PaymentsPanel({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
+  const [link, setLink] = useState<PaymentLink | null>(null);
+  const [linkBusy, setLinkBusy] = useState(false);
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const [linkCopyStatus, setLinkCopyStatus] = useState<string | null>(null);
+
   const currency = invoice.currency || 'USD';
+  const outstanding = Math.max(0, invoice.amount_cents - invoice.paid_cents);
   const ordered = [...payments].sort((a, b) => (a.paid_at < b.paid_at ? 1 : a.paid_at > b.paid_at ? -1 : 0));
+
+  async function handleCreatePaymentLink() {
+    setLinkError(null);
+    setLinkCopyStatus(null);
+    if (outstanding <= 0) {
+      setLinkError('This invoice has no outstanding balance.');
+      return;
+    }
+    setLinkBusy(true);
+    try {
+      const res = await api.createPaymentLink(orgId, caseId, { amount_cents: outstanding });
+      setLink(res.link);
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'stripe_not_configured') {
+        setLinkError(
+          'Stripe is not configured. Add your Stripe keys in Settings under Payments (Stripe).',
+        );
+      } else {
+        setLinkError(errorMessage(err));
+      }
+    } finally {
+      setLinkBusy(false);
+    }
+  }
+
+  async function handleCopyLink() {
+    if (!link) return;
+    try {
+      await navigator.clipboard.writeText(link.url);
+      setLinkCopyStatus('Link copied.');
+    } catch {
+      setLinkCopyStatus('Could not copy the link. Select it and copy it manually.');
+    }
+  }
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -101,18 +141,29 @@ export default function PaymentsPanel({
         <h2 className="panel-title" id="payments-heading">
           Payments
         </h2>
-        {!open && (
+        <div className="panel-actions">
           <button
             type="button"
-            className="btn btn-primary"
-            onClick={() => {
-              setOpen(true);
-              setStatus(null);
-            }}
+            className="btn btn-secondary"
+            onClick={handleCreatePaymentLink}
+            disabled={linkBusy || busy || outstanding <= 0}
+            title={outstanding <= 0 ? 'Nothing is outstanding on this invoice.' : undefined}
           >
-            Record payment
+            {linkBusy ? 'Creating link…' : 'Create payment link'}
           </button>
-        )}
+          {!open && (
+            <button
+              type="button"
+              className="btn btn-primary"
+              onClick={() => {
+                setOpen(true);
+                setStatus(null);
+              }}
+            >
+              Record payment
+            </button>
+          )}
+        </div>
       </div>
 
       {error && (
@@ -120,10 +171,46 @@ export default function PaymentsPanel({
           <p>{error}</p>
         </div>
       )}
+      {linkError && (
+        <div className="alert" role="alert">
+          <p>{linkError}</p>
+        </div>
+      )}
       {status && (
         <p className="form-status" role="status">
           {status}
         </p>
+      )}
+      {link && (
+        <div className="payment-link-result">
+          <h3 className="sub-heading">Payment link</h3>
+          <p className="hint">
+            {formatMoney(link.amount_cents, currency)}. Share this link with the debtor to collect
+            payment.
+          </p>
+          <div className="payment-link-row">
+            <a
+              className="doc-link mono payment-url"
+              href={link.url}
+              target="_blank"
+              rel="noreferrer"
+            >
+              {link.url}
+            </a>
+            <button
+              type="button"
+              className="btn btn-secondary btn-small"
+              onClick={handleCopyLink}
+            >
+              Copy link
+            </button>
+          </div>
+          {linkCopyStatus && (
+            <p className="form-status" role="status">
+              {linkCopyStatus}
+            </p>
+          )}
+        </div>
       )}
 
       {ordered.length === 0 ? (
