@@ -1,0 +1,29 @@
+# binaries
+/aran
+/aranctl
+/bin/
+
+# data
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+/data/
+
+# go
+/coverage.out
+/vendor/
+
+# node
+ui/node_modules/
+ui/dist/
+ui/.vite/
+
+# editor / os
+.DS_Store
+*.swp
+.idea/
+.vscode/
+
+# local env
+.env
+.env.*

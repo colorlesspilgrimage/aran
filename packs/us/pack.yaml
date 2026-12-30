@@ -1,0 +1,43 @@
+# US jurisdiction pack (v1 skeleton — values to be authored and counsel-reviewed).
+# Structure only; see docs/01-implementation-plan.md §7.
+id: us
+version: 1
+jurisdiction: US
+reviewed: false
+
+quiet_hours:
+  start: "08:00"
+  end: "21:00"
+  tz: debtor_local
+
+frequency_cap:
+  contacts: 7
+  days: 7
+
+consumer_mode:
+  sms: false
+  third_party_contact: false
+  identity_confirmation_required: true
+
+states: {}
+
+escalation_ladder:
+  - level: 1
+    kind: demand_letter
+    template: us/demand_letter
+    wait_days: 10
+  - level: 2
+    kind: pre_action
+    template: us/pre_action
+    wait_days: 14
+  - level: 3
+    kind: small_claims_packet
+    template: us/small_claims_packet
+    wait_days: 0
+
+disclosures:
+  - identify_creditor
+  - automated_assistant
+  - opt_out_line
+
+banned_phrases: []
