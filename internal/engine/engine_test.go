@@ -44,6 +44,9 @@ type fakeRepo struct {
 	jobByKey  map[string]types.ID
 	metrics   types.Metrics
 	buckets   []types.AgingBucket
+	settings  map[string]string
+	webhooks  map[types.ID]types.WebhookOut
+	whOrder   []types.ID
 }
 
 func newFakeRepo() *fakeRepo {
@@ -61,6 +64,8 @@ func newFakeRepo() *fakeRepo {
 		ptps:      map[types.ID]types.PTP{},
 		jobs:      map[types.ID]types.Job{},
 		jobByKey:  map[string]types.ID{},
+		settings:  map[string]string{},
+		webhooks:  map[types.ID]types.WebhookOut{},
 	}
 }
 
