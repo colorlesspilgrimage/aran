@@ -593,6 +593,41 @@ func (s *Server) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 
 // --- CSV import ---
 
+func (s *Server) handleImportPayments(w http.ResponseWriter, r *http.Request) {
+	p, _, _, ok := s.orgForWrite(w, r)
+	if !ok {
+		return
+	}
+	eng, ok := s.engineOr503(w)
+	if !ok {
+		return
+	}
+	if ct := strings.TrimSpace(r.Header.Get("Content-Type")); ct != "" {
+		mt, _, err := mime.ParseMediaType(ct)
+		if err != nil || (mt != "text/csv" && mt != "text/plain") {
+			writeError(w, http.StatusUnsupportedMediaType, "unsupported_media_type", "Content-Type must be text/csv or text/plain")
+			return
+		}
+	}
+	if r.ContentLength > maxCSVBytes {
+		writeError(w, http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds 4MB")
+		return
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxCSVBytes)
+	ctx := withOrgID(r.Context(), types.ID(r.PathValue("org")))
+	rep, err := eng.ImportPaymentsCSV(ctx, r.Body, humanActor(p))
+	if err != nil {
+		var tooBig *http.MaxBytesError
+		if errors.As(err, &tooBig) {
+			writeError(w, http.StatusRequestEntityTooLarge, "body_too_large", "request body exceeds 4MB")
+			return
+		}
+		s.fail(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"report": rep})
+}
+
 func (s *Server) handleImportInvoices(w http.ResponseWriter, r *http.Request) {
 	p, _, _, ok := s.orgForWrite(w, r)
 	if !ok {
