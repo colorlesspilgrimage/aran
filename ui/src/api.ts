@@ -72,6 +72,12 @@ export interface CaseRow {
   opened_at: string;
   close_reason?: string;
   closed_at?: string | null;
+  invoice_number?: string;
+  debtor_name?: string;
+  amount_cents?: number;
+  outstanding_cents?: number;
+  currency?: string;
+  due_date?: string;
 }
 
 export interface Invoice {

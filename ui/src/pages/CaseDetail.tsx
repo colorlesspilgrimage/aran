@@ -134,9 +134,7 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
           </div>
           <p className="page-sub">
             {data
-              ? `Case ${caseId} · Opened ${formatDate(data.case.opened_at)}${
-                  refreshing ? ' · Refreshing…' : ''
-                }`
+              ? `Opened ${formatDate(data.case.opened_at)}${refreshing ? ' · Refreshing…' : ''}`
               : `Case ${caseId}`}
           </p>
         </div>
@@ -147,7 +145,7 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
             onClick={handleRunNow}
             disabled={running}
           >
-            {running ? 'Running…' : 'Run now'}
+            {running ? 'Running…' : 'Run agent now'}
           </button>
         )}
       </div>
@@ -346,6 +344,10 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
                   <div>
                     <dt>Debtor</dt>
                     <dd className="mono">{data.case.debtor_id}</dd>
+                  </div>
+                  <div>
+                    <dt>Case ID</dt>
+                    <dd className="mono">{data.case.id}</dd>
                   </div>
                 </dl>
               </section>

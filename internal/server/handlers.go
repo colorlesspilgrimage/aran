@@ -246,10 +246,34 @@ func (s *Server) handleListCases(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	if cases == nil {
-		cases = []types.Case{}
+	items := make([]caseListItem, 0, len(cases))
+	for _, c := range cases {
+		item := caseListItem{Case: c}
+		if inv, ierr := repo.GetInvoice(r.Context(), c.InvoiceID); ierr == nil {
+			item.InvoiceNumber = inv.Number
+			item.AmountCents = inv.AmountCents
+			item.OutstandingCents = inv.OutstandingCents()
+			item.Currency = inv.Currency
+			item.DueDate = string(inv.DueDate)
+		}
+		if d, derr := repo.GetDebtor(r.Context(), c.DebtorID); derr == nil {
+			item.DebtorName = d.Name
+		}
+		items = append(items, item)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"cases": cases})
+	writeJSON(w, http.StatusOK, map[string]any{"cases": items})
+}
+
+// caseListItem is a case row plus the invoice and debtor details the case
+// list shows, so the UI never has to display raw ids.
+type caseListItem struct {
+	types.Case
+	InvoiceNumber    string `json:"invoice_number,omitempty"`
+	DebtorName       string `json:"debtor_name,omitempty"`
+	AmountCents      int64  `json:"amount_cents,omitempty"`
+	OutstandingCents int64  `json:"outstanding_cents,omitempty"`
+	Currency         string `json:"currency,omitempty"`
+	DueDate          string `json:"due_date,omitempty"`
 }
 
 func (s *Server) handleGetCase(w http.ResponseWriter, r *http.Request) {

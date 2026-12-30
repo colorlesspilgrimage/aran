@@ -4,6 +4,7 @@ import type { AgingBucket, CaseRow, Metrics } from '../api';
 import {
   engineReportSummary,
   formatDate,
+  formatMoney,
 } from '../format';
 import StateBadge from '../components/StateBadge';
 import { AgingTable, KpiRow } from '../components/MetricKpis';
@@ -191,9 +192,10 @@ export default function Dashboard({
                   <table className="table">
                     <thead>
                       <tr>
-                        <th>Case</th>
-                        <th>State</th>
                         <th>Invoice</th>
+                        <th>State</th>
+                        <th>Debtor</th>
+                        <th className="num">Balance</th>
                         <th>Opened</th>
                       </tr>
                     </thead>
@@ -206,13 +208,18 @@ export default function Dashboard({
                               className="link-btn mono"
                               onClick={() => onOpenCase(c.id)}
                             >
-                              {c.id}
+                              {c.invoice_number || c.invoice_id}
                             </button>
                           </td>
                           <td>
                             <StateBadge state={c.state} />
                           </td>
-                          <td className="mono">{c.invoice_id}</td>
+                          <td>{c.debtor_name || <span className="mono">{c.debtor_id}</span>}</td>
+                          <td className="num">
+                            {typeof c.outstanding_cents === 'number'
+                              ? formatMoney(c.outstanding_cents, c.currency || 'USD')
+                              : '—'}
+                          </td>
                           <td>{formatDate(c.opened_at)}</td>
                         </tr>
                       ))}

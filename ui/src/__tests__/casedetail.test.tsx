@@ -336,7 +336,7 @@ describe('CaseDetail', () => {
     render(<CaseDetail orgId="org_1" caseId="cas_1" onBack={vi.fn()} />);
     await screen.findByRole('heading', { name: 'Invoice INV-1042' });
 
-    fireEvent.click(screen.getByRole('button', { name: 'Run now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Run agent now' }));
 
     await waitFor(() =>
       expect(

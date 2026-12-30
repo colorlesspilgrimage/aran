@@ -37,6 +37,7 @@ const metrics = {
 const aging = [
   { label: 'Current', min_days: 0, max_days: 0, count: 2, total_cents: 90000 },
   { label: '1–30 days', min_days: 1, max_days: 30, count: 4, total_cents: 300000 },
+  { label: '90+', min_days: 91, max_days: 0, count: 1, total_cents: 5000 },
 ];
 
 const cases = [
@@ -45,6 +46,10 @@ const cases = [
     state: 'past_due',
     invoice_id: 'inv_old',
     debtor_id: 'deb_1',
+    invoice_number: 'INV-2001',
+    debtor_name: 'Acme Ltd',
+    outstanding_cents: 90000,
+    currency: 'USD',
     rung: 1,
     autonomy: 'approve_sensitive',
     next_action_at: null,
@@ -55,6 +60,10 @@ const cases = [
     state: 'in_contact',
     invoice_id: 'inv_new',
     debtor_id: 'deb_2',
+    invoice_number: 'INV-2002',
+    debtor_name: 'Globex',
+    outstanding_cents: 30000,
+    currency: 'USD',
     rung: 2,
     autonomy: 'approve_sensitive',
     next_action_at: null,
@@ -115,10 +124,12 @@ describe('Dashboard', () => {
     expect(within(agingSection).getByText('$900.00')).toBeInTheDocument();
     expect(within(agingSection).getByText('$3,000.00')).toBeInTheDocument();
     expect(within(agingSection).getByText('Not yet due')).toBeInTheDocument();
+    expect(within(agingSection).getByText('90+')).toBeInTheDocument();
+    expect(within(agingSection).getByText('91+ days')).toBeInTheDocument();
 
     const recentSection = screen.getByRole('region', { name: 'Recent cases' });
-    const recent = within(recentSection).getAllByRole('button', { name: /^cas_/ });
-    expect(recent.map((el) => el.textContent)).toEqual(['cas_new', 'cas_old']);
+    const recent = within(recentSection).getAllByRole('button', { name: /^INV-/ });
+    expect(recent.map((el) => el.textContent)).toEqual(['INV-2002', 'INV-2001']);
     fireEvent.click(recent[0] as HTMLElement);
     expect(onOpenCase).toHaveBeenCalledWith('cas_new');
 
