@@ -825,6 +825,10 @@ type fakeEngine struct {
 	importReport engine.ImportReport
 	importErr    error
 
+	paymentImportCalls  []engineImportCall
+	paymentImportReport engine.PaymentImportReport
+	paymentImportErr    error
+
 	metrics    types.Metrics
 	aging      []types.AgingBucket
 	metricsErr error
@@ -894,6 +898,20 @@ func (f *fakeEngine) ImportInvoicesCSV(ctx context.Context, r io.Reader, actor s
 		return engine.ImportReport{}, f.importErr
 	}
 	return f.importReport, nil
+}
+
+func (f *fakeEngine) ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (engine.PaymentImportReport, error) {
+	b, err := io.ReadAll(r)
+	if err != nil {
+		return engine.PaymentImportReport{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.paymentImportCalls = append(f.paymentImportCalls, engineImportCall{Body: string(b), Actor: actor})
+	if f.paymentImportErr != nil {
+		return engine.PaymentImportReport{}, f.paymentImportErr
+	}
+	return f.paymentImportReport, nil
 }
 
 func (f *fakeEngine) Metrics(ctx context.Context) (types.Metrics, []types.AgingBucket, error) {

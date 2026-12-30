@@ -18,6 +18,7 @@ type Engine interface {
 	ProcessCase(ctx context.Context, caseID types.ID, actor string) (engine.Report, error)
 	RecordPayment(ctx context.Context, in engine.PaymentInput) (engine.PaymentResult, error)
 	ImportInvoicesCSV(ctx context.Context, r io.Reader, actor string) (engine.ImportReport, error)
+	ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (engine.PaymentImportReport, error)
 	Metrics(ctx context.Context) (types.Metrics, []types.AgingBucket, error)
 }
 
