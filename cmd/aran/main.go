@@ -2,14 +2,21 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"net/http"
 	"os"
+	"os/signal"
 	"strings"
+	"syscall"
 	"time"
 
+	"github.com/colorlesspilgrimage/aran/internal/engine"
+	"github.com/colorlesspilgrimage/aran/internal/legal"
+	"github.com/colorlesspilgrimage/aran/internal/mail"
 	"github.com/colorlesspilgrimage/aran/internal/server"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
@@ -24,6 +31,8 @@ func main() {
 	switch os.Args[1] {
 	case "serve":
 		err = runServe(os.Args[2:])
+	case "worker":
+		err = runWorker(os.Args[2:])
 	case "migrate":
 		err = runMigrate(os.Args[2:])
 	case "admin":
@@ -39,10 +48,125 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: aran <serve|migrate|admin> [flags]")
-	fmt.Fprintln(os.Stderr, "  serve   [ -addr ADDR ] [ -control PATH ] [ -orgs DIR ] [ -dev ] [ -public-url URL ]")
+	fmt.Fprintln(os.Stderr, "usage: aran <serve|worker|migrate|admin> [flags]")
+	fmt.Fprintln(os.Stderr, "  serve   [ -addr ADDR ] [ -control PATH ] [ -orgs DIR ] [ -dev ] [ -public-url URL ] [ -worker ]")
+	fmt.Fprintln(os.Stderr, "  worker  [ -control PATH ] [ -interval DURATION ]")
 	fmt.Fprintln(os.Stderr, "  migrate [ -control PATH ] [ -orgs DIR ]")
-	fmt.Fprintln(os.Stderr, "  admin   create-user | create-org | list-orgs [flags]")
+	fmt.Fprintln(os.Stderr, "  admin   create-user | create-org | list-orgs | tick [flags]")
+}
+
+// fullOrg combines the core OrgRepo with the extended OrgExt surface. It is
+// built from two embedded interfaces so it compiles even before a store
+// implementation exposes OrgExt.
+type fullOrg struct {
+	store.OrgRepo
+	store.OrgExt
+}
+
+// multiEngine implements server.Engine for all orgs by opening the org's
+// engine on demand. The org id travels in the request context.
+type multiEngine struct {
+	ctrl *store.Control
+	pack *legal.Pack
+}
+
+var _ server.Engine = (*multiEngine)(nil)
+
+func loadUSPack() *legal.Pack {
+	for _, p := range []string{"packs/us/pack.yaml", "../packs/us/pack.yaml", "../../packs/us/pack.yaml"} {
+		if pk, err := legal.LoadFile(p); err == nil {
+			return pk
+		}
+	}
+	return &legal.Pack{
+		ID:           "us",
+		Version:      1,
+		Jurisdiction: "US",
+		Reviewed:     false,
+		QuietHours:   legal.QuietHours{Start: "08:00", End: "21:00", TZ: "debtor_local"},
+		FrequencyCap: legal.FrequencyCap{Contacts: 7, Days: 7},
+		EscalationLadder: []legal.LadderStep{
+			{Level: 1, Kind: "demand_letter", Template: "us/demand_letter", WaitDays: 10},
+		},
+	}
+}
+
+func (m *multiEngine) openEngine(ctx context.Context, orgID types.ID) (*engine.Engine, func(), error) {
+	org, err := m.ctrl.OpenOrg(ctx, orgID)
+	if err != nil {
+		return nil, nil, err
+	}
+	cleanup := func() { _ = org.Close() }
+	repo := &fullOrg{OrgRepo: org}
+	if ext, ok := store.AsExt(org); ok {
+		repo.OrgExt = ext
+	}
+	fake := mail.NewFakeMail()
+	eng := engine.New(engine.Config{
+		Repo:         repo,
+		Mail:         fake,
+		Inbound:      fake,
+		Pack:         m.pack,
+		Now:          time.Now,
+		FromAddress:  "billing@aran.local",
+		ReplyDomain:  "aran.local",
+		OrgName:      string(orgID),
+		DailySendCap: 25,
+	})
+	return eng, cleanup, nil
+}
+
+func (m *multiEngine) engineForCtx(ctx context.Context) (*engine.Engine, func(), error) {
+	orgID, ok := server.OrgIDFromContext(ctx)
+	if !ok || orgID == "" {
+		return nil, nil, errors.New("aran: engine call without org context")
+	}
+	return m.openEngine(ctx, orgID)
+}
+
+func (m *multiEngine) Tick(ctx context.Context) (engine.Report, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return engine.Report{}, err
+	}
+	defer cleanup()
+	return eng.Tick(ctx)
+}
+
+func (m *multiEngine) ProcessCase(ctx context.Context, caseID types.ID, actor string) (engine.Report, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return engine.Report{}, err
+	}
+	defer cleanup()
+	return eng.ProcessCase(ctx, caseID, actor)
+}
+
+func (m *multiEngine) RecordPayment(ctx context.Context, in engine.PaymentInput) (engine.PaymentResult, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return engine.PaymentResult{}, err
+	}
+	defer cleanup()
+	return eng.RecordPayment(ctx, in)
+}
+
+func (m *multiEngine) ImportInvoicesCSV(ctx context.Context, r io.Reader, actor string) (engine.ImportReport, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return engine.ImportReport{}, err
+	}
+	defer cleanup()
+	return eng.ImportInvoicesCSV(ctx, r, actor)
+}
+
+func (m *multiEngine) Metrics(ctx context.Context) (types.Metrics, []types.AgingBucket, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return types.Metrics{}, nil, err
+	}
+	defer cleanup()
+	return eng.Metrics(ctx)
 }
 
 func runServe(args []string) error {
@@ -52,17 +176,30 @@ func runServe(args []string) error {
 	orgs := fs.String("orgs", "orgs", "directory holding per-org databases")
 	dev := fs.Bool("dev", false, "development mode (log login codes, no Secure cookies)")
 	publicURL := fs.String("public-url", "", "external base URL")
+	worker := fs.Bool("worker", false, "run the engine tick loop in a background goroutine")
+	interval := fs.Duration("interval", 30*time.Second, "worker tick interval")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
+	ctx := context.Background()
+	engCtrl, err := store.OpenControl(ctx, *control)
+	if err != nil {
+		return err
+	}
+	defer engCtrl.Close()
+	me := &multiEngine{ctrl: engCtrl, pack: loadUSPack()}
 	h, err := server.New(server.Config{
 		ControlPath: *control,
 		OrgsDir:     *orgs,
 		DevMode:     *dev,
 		PublicURL:   *publicURL,
+		Engine:      me,
 	})
 	if err != nil {
 		return err
+	}
+	if *worker {
+		go runWorkerLoop(ctx, engCtrl, me, *interval, os.Stdout)
 	}
 	srv := &http.Server{
 		Addr:              *addr,
@@ -74,6 +211,65 @@ func runServe(args []string) error {
 		return err
 	}
 	return nil
+}
+
+func runWorker(args []string) error {
+	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
+	control := fs.String("control", "control.sqlite", "control database path")
+	interval := fs.Duration("interval", 30*time.Second, "tick interval")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctrl, err := store.OpenControl(ctx, *control)
+	if err != nil {
+		return err
+	}
+	defer ctrl.Close()
+	me := &multiEngine{ctrl: ctrl, pack: loadUSPack()}
+	fmt.Printf("aran worker started (interval %s)\n", *interval)
+	runWorkerLoop(ctx, ctrl, me, *interval, os.Stdout)
+	return nil
+}
+
+func runWorkerLoop(ctx context.Context, lister orgLister, me *multiEngine, interval time.Duration, logw io.Writer) {
+	if interval <= 0 {
+		interval = 30 * time.Second
+	}
+	tickOnce := func() {
+		orgs, err := lister.ListOrgs(ctx)
+		if err != nil {
+			fmt.Fprintf(logw, "aran worker: list orgs: %v\n", err)
+			return
+		}
+		for _, o := range orgs {
+			eng, cleanup, err := me.openEngine(ctx, o.ID)
+			if err != nil {
+				fmt.Fprintf(logw, "aran worker: open org %s: %v\n", o.ID, err)
+				continue
+			}
+			rep, err := eng.Tick(ctx)
+			cleanup()
+			if err != nil {
+				fmt.Fprintf(logw, "aran worker: tick org %s: %v\n", o.ID, err)
+				continue
+			}
+			fmt.Fprintf(logw, "aran worker: tick org %s: jobs=%d overdue=%d reminders=%d escalated=%d sent=%d inbound=%d payments=%d errors=%d\n",
+				o.ID, rep.Jobs, rep.Overdue, rep.Reminders, rep.Escalated, rep.Sent, rep.Inbound, rep.Payments, len(rep.Errors))
+		}
+	}
+	tickOnce()
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			tickOnce()
+		}
+	}
 }
 
 type orgLister interface {
@@ -150,7 +346,7 @@ func orgIDs(ctx context.Context, ctrl *store.Control, orgsDir string) ([]types.I
 func runAdmin(args []string) error {
 	if len(args) < 1 {
 		usage()
-		return errors.New("admin requires a subcommand: create-user, create-org, list-orgs")
+		return errors.New("admin requires a subcommand: create-user, create-org, list-orgs, tick")
 	}
 	switch args[0] {
 	case "create-user":
@@ -159,6 +355,8 @@ func runAdmin(args []string) error {
 		return adminCreateOrg(args[1:])
 	case "list-orgs":
 		return adminListOrgs(args[1:])
+	case "tick":
+		return adminTick(args[1:])
 	default:
 		usage()
 		return fmt.Errorf("unknown admin subcommand %q", args[0])
@@ -259,4 +457,35 @@ func adminListOrgs(args []string) error {
 		fmt.Printf("%s\t%s\n", o.ID, o.Name)
 	}
 	return nil
+}
+
+func adminTick(args []string) error {
+	fs := flag.NewFlagSet("admin tick", flag.ContinueOnError)
+	control := fs.String("control", "control.sqlite", "control database path")
+	orgID := fs.String("org", "", "org id to tick")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	if strings.TrimSpace(*orgID) == "" {
+		return errors.New("-org is required")
+	}
+	ctx := context.Background()
+	ctrl, err := store.OpenControl(ctx, *control)
+	if err != nil {
+		return err
+	}
+	defer ctrl.Close()
+	me := &multiEngine{ctrl: ctrl, pack: loadUSPack()}
+	eng, cleanup, err := me.openEngine(ctx, types.ID(strings.TrimSpace(*orgID)))
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	rep, err := eng.Tick(ctx)
+	if err != nil {
+		return err
+	}
+	enc := json.NewEncoder(os.Stdout)
+	enc.SetIndent("", "  ")
+	return enc.Encode(rep)
 }

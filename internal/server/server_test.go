@@ -51,6 +51,7 @@ type fakeControl struct {
 	inviteTokens map[string]types.ID
 	tokens       map[string]types.APIToken
 	repos        map[types.ID]*fakeOrg
+	orgRepos     map[types.ID]store.OrgRepo
 }
 
 func newFakeControl() *fakeControl {
@@ -226,6 +227,9 @@ func (f *fakeControl) APITokenByHash(ctx context.Context, tokenHash string) (typ
 }
 
 func (f *fakeControl) OpenOrgRepo(ctx context.Context, orgID types.ID) (store.OrgRepo, error) {
+	if repo, ok := f.orgRepos[orgID]; ok {
+		return repo, nil
+	}
 	repo, ok := f.repos[orgID]
 	if !ok {
 		repo = newFakeOrg()
@@ -237,6 +241,8 @@ func (f *fakeControl) OpenOrgRepo(ctx context.Context, orgID types.ID) (store.Or
 // --- fake org repo ---
 
 type fakeOrg struct {
+	*fakeOrgExt
+
 	debtors    map[types.ID]types.Debtor
 	debtorSeq  []types.ID
 	invoices   map[types.ID]types.Invoice
@@ -248,10 +254,11 @@ type fakeOrg struct {
 
 func newFakeOrg() *fakeOrg {
 	return &fakeOrg{
-		debtors:  map[types.ID]types.Debtor{},
-		invoices: map[types.ID]types.Invoice{},
-		cases:    map[types.ID]types.Case{},
-		trans:    map[types.ID][]types.CaseTransition{},
+		fakeOrgExt: newFakeOrgExt(),
+		debtors:    map[types.ID]types.Debtor{},
+		invoices:   map[types.ID]types.Invoice{},
+		cases:      map[types.ID]types.Case{},
+		trans:      map[types.ID][]types.CaseTransition{},
 	}
 }
 
@@ -382,6 +389,8 @@ func (o *fakeOrg) ListTransitions(ctx context.Context, caseID types.ID) ([]types
 }
 
 func (o *fakeOrg) AppendAudit(ctx context.Context, ev audit.Event) (audit.Event, error) {
+	ev.Seq = int64(len(o.audit) + 1)
+	o.audit = append(o.audit, ev)
 	return ev, nil
 }
 func (o *fakeOrg) ListAudit(ctx context.Context, afterSeq int64, limit int) ([]audit.Event, error) {
@@ -407,6 +416,7 @@ type testEnv struct {
 	fc  *fakeControl
 	h   http.Handler
 	log *bytes.Buffer
+	eng *fakeEngine
 }
 
 func newTestEnv(t *testing.T, dev bool) *testEnv {
@@ -418,9 +428,27 @@ func newTestEnvWithUI(t *testing.T, dev bool, uiDir string) *testEnv {
 	t.Helper()
 	fc := newFakeControl()
 	var logBuf bytes.Buffer
+	eng := newFakeEngine()
 	h, err := NewWithDeps(Config{
 		DevMode:   dev,
 		UIDir:     uiDir,
+		LogWriter: &logBuf,
+		Now:       fc.now,
+		Engine:    eng,
+	}, fc, fc)
+	if err != nil {
+		t.Fatalf("NewWithDeps: %v", err)
+	}
+	return &testEnv{t: t, fc: fc, h: h, log: &logBuf, eng: eng}
+}
+
+func newTestEnvNoEngine(t *testing.T) *testEnv {
+	t.Helper()
+	fc := newFakeControl()
+	var logBuf bytes.Buffer
+	h, err := NewWithDeps(Config{
+		DevMode:   true,
+		UIDir:     t.TempDir(),
 		LogWriter: &logBuf,
 		Now:       fc.now,
 	}, fc, fc)

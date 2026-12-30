@@ -276,11 +276,20 @@ func (s *Server) handleGetCase(w http.ResponseWriter, r *http.Request) {
 	if trs == nil {
 		trs = []types.CaseTransition{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	resp := map[string]any{
 		"case":        c,
 		"invoice":     inv,
 		"transitions": trs,
-	})
+	}
+	extras, err := caseExtraArrays(ctx, repo, c, inv)
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	for k, v := range extras {
+		resp[k] = v
+	}
+	writeJSON(w, http.StatusOK, resp)
 }
 
 type transitionRequest struct {
