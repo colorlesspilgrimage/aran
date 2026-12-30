@@ -64,6 +64,14 @@ func (e *Engine) sweepOverdueCase(ctx context.Context, pb playbook.Playbook, c t
 	days := daysPastDue(inv.DueDate, now)
 	if rung, ok := pb.NextRung(days, updated.Rung); ok {
 		t := pb.ReminderDay(inv.DueDate, rung)
+		if updated.Rung > 0 || !t.After(now) {
+			// First rung when the case has never been chased goes out in this
+			// pass; later steps keep the one-step-per-day catch-up rule.
+			t = nextStepTime(t, now)
+			if updated.Rung == 0 {
+				t = now
+			}
+		}
 		updated.NextActionAt = &t
 		updated.NextActionKind = "reminder_" + rung.Template
 		if _, err := e.cfg.Repo.UpdateCase(ctx, updated); err != nil {
@@ -96,14 +104,14 @@ func (e *Engine) processLadderCase(ctx context.Context, pb playbook.Playbook, c 
 	}
 	days := daysPastDue(inv.DueDate, now)
 	outstanding := inv.OutstandingCents()
-	nextActionDue := c.NextActionAt != nil && !c.NextActionAt.After(now)
 	rung, hasRung := pb.RungAt(c.Rung + 1)
 
 	dueForStep := false
-	if hasRung {
-		dueForStep = nextActionDue || days >= rung.AfterDays
-	} else if nextActionDue {
-		dueForStep = true
+	if c.NextActionAt != nil {
+		// A scheduled step exists: it fires when due, never earlier.
+		dueForStep = !c.NextActionAt.After(now)
+	} else if hasRung {
+		dueForStep = days >= rung.AfterDays
 	} else if last, ok := pb.RungAt(c.Rung); ok && last.Level > 0 {
 		dueForStep = days >= last.AfterDays
 	}
@@ -140,6 +148,13 @@ func (e *Engine) processLadderCase(ctx context.Context, pb playbook.Playbook, c 
 	}
 
 	return e.sendRung(ctx, pb, c, inv, rung, now, actor, rep)
+}
+
+func nextStepTime(rungDay, now time.Time) time.Time {
+	if rungDay.After(now) {
+		return rungDay
+	}
+	return now.Add(24 * time.Hour)
 }
 
 func (e *Engine) escalateCase(ctx context.Context, c types.Case, inv types.Invoice, actor string, now time.Time, rep *Report) error {
@@ -317,7 +332,7 @@ func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Cas
 
 	c.Rung = rung.Level
 	if next, ok := pb.RungAt(rung.Level + 1); ok {
-		t := pb.ReminderDay(inv.DueDate, next)
+		t := nextStepTime(pb.ReminderDay(inv.DueDate, next), now)
 		c.NextActionAt = &t
 		c.NextActionKind = "reminder_" + next.Template
 	} else {

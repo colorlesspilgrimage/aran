@@ -130,6 +130,27 @@ func (e *Engine) importInvoicesCSV(ctx context.Context, r io.Reader, actor strin
 			byName[key] = debtor
 		}
 
+		// Seed the debtor's email contact from the CSV so the ladder has
+		// somewhere to send. Existing contacts are left alone.
+		if email := strings.TrimSpace(cell(row, "debtor_email")); email != "" {
+			existing, cerr := e.cfg.Repo.ListContacts(ctx, debtor.ID)
+			if cerr == nil && len(existing) == 0 {
+				if _, cerr := e.cfg.Repo.CreateContact(ctx, types.DebtorContact{
+					ID:           types.NewID("ct"),
+					DebtorID:     debtor.ID,
+					Kind:         types.ContactEmail,
+					Value:        email,
+					Role:         "billing",
+					Source:       "csv",
+					Verification: types.VerifUnchecked,
+					IsPrimary:    true,
+					CreatedAt:    now,
+				}); cerr != nil {
+					rep.Errors = append(rep.Errors, fmt.Sprintf("row %d: create contact: %v", rowNum, cerr))
+				}
+			}
+		}
+
 		inv := types.Invoice{
 			ID:          types.NewID("inv"),
 			Number:      number,

@@ -5,6 +5,7 @@ package engine
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,6 +103,10 @@ func (e *Engine) resolvePlaybook(ctx context.Context) (playbook.Playbook, error)
 			}
 			return playbook.Default(e.cfg.Pack), perr
 		}
+		if errors.Is(err, store.ErrNotFound) || errors.Is(err, sql.ErrNoRows) {
+			// No playbook saved yet: the pack default is the org's playbook.
+			return playbook.Default(e.cfg.Pack), nil
+		}
 		return playbook.Default(e.cfg.Pack), err
 	}
 	return playbook.Default(e.cfg.Pack), nil
@@ -157,6 +162,14 @@ func (e *Engine) applyTransition(ctx context.Context, c types.Case, ev types.Eve
 	updated, err := e.cfg.Repo.RecordTransition(ctx, tr)
 	if err != nil {
 		return dec, nil, c, err
+	}
+	// A terminal case has nothing left to schedule.
+	if updated.State.Terminal() && updated.NextActionAt != nil {
+		updated.NextActionAt = nil
+		updated.NextActionKind = ""
+		if fixed, uerr := e.cfg.Repo.UpdateCase(ctx, updated); uerr == nil {
+			updated = fixed
+		}
 	}
 	return dec, &tr, updated, nil
 }
