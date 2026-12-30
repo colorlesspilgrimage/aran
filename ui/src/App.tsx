@@ -3,7 +3,9 @@ import { api } from './api';
 import type { MeResponse } from './api';
 import Login from './pages/Login';
 import OrgPicker from './pages/OrgPicker';
+import CreateOrg from './pages/CreateOrg';
 import Dashboard from './pages/Dashboard';
+import ReportsPage from './pages/Reports';
 import CaseList from './pages/CaseList';
 import CaseDetail from './pages/CaseDetail';
 import NewInvoice from './pages/NewInvoice';
@@ -11,12 +13,15 @@ import ImportPage from './pages/Import';
 import SettingsPage from './pages/Settings';
 import LedgerMark from './components/LedgerMark';
 import { roleLabel } from './format';
+import type { Org } from './api';
 
-type NavName = 'dashboard' | 'cases' | 'import' | 'settings';
+type NavName = 'dashboard' | 'reports' | 'cases' | 'import' | 'settings';
 
 type Route =
   | { name: 'orgs' }
+  | { name: 'create-org' }
   | { name: 'dashboard'; orgId: string }
+  | { name: 'reports'; orgId: string }
   | { name: 'cases'; orgId: string }
   | { name: 'case'; orgId: string; caseId: string }
   | { name: 'new-invoice'; orgId: string }
@@ -25,6 +30,7 @@ type Route =
 
 const NAV_ITEMS: { name: NavName; label: string }[] = [
   { name: 'dashboard', label: 'Dashboard' },
+  { name: 'reports', label: 'Reports' },
   { name: 'cases', label: 'Cases' },
   { name: 'import', label: 'Import' },
   { name: 'settings', label: 'Settings' },
@@ -34,6 +40,8 @@ function navRoute(name: NavName, orgId: string): Route {
   switch (name) {
     case 'dashboard':
       return { name: 'dashboard', orgId };
+    case 'reports':
+      return { name: 'reports', orgId };
     case 'cases':
       return { name: 'cases', orgId };
     case 'import':
@@ -44,6 +52,9 @@ function navRoute(name: NavName, orgId: string): Route {
 }
 
 function routeFor(me: MeResponse): Route {
+  if (me.orgs.length === 0) {
+    return { name: 'create-org' };
+  }
   const first = me.orgs[0];
   if (me.orgs.length === 1 && first) {
     return { name: 'dashboard', orgId: first.id };
@@ -55,6 +66,7 @@ export default function App() {
   const [session, setSession] = useState<MeResponse | null>(null);
   const [booted, setBooted] = useState(false);
   const [route, setRoute] = useState<Route>({ name: 'orgs' });
+  const [freshOrgId, setFreshOrgId] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -82,6 +94,19 @@ export default function App() {
     setRoute(routeFor(me));
   }, []);
 
+  const handleOrgCreated = useCallback((org: Org, role: string) => {
+    setSession((prev) =>
+      prev
+        ? {
+            ...prev,
+            orgs: [...prev.orgs.filter((o) => o.id !== org.id), { ...org, role }],
+          }
+        : prev,
+    );
+    setFreshOrgId(org.id);
+    setRoute({ name: 'dashboard', orgId: org.id });
+  }, []);
+
   const handleLogout = useCallback(async () => {
     try {
       await api.logout();
@@ -89,6 +114,7 @@ export default function App() {
       // Clear local state regardless.
     }
     setSession(null);
+    setFreshOrgId(null);
     setRoute({ name: 'orgs' });
   }, []);
 
@@ -111,11 +137,11 @@ export default function App() {
     return <Login onLoggedIn={handleLoggedIn} />;
   }
 
-  const routeOrgId = route.name === 'orgs' ? null : route.orgId;
+  const routeOrgId = route.name === 'orgs' || route.name === 'create-org' ? null : route.orgId;
   const currentOrg = routeOrgId ? session.orgs.find((o) => o.id === routeOrgId) : undefined;
   const multipleOrgs = session.orgs.length > 1;
   const activeNav: NavName | null =
-    route.name === 'orgs'
+    route.name === 'orgs' || route.name === 'create-org'
       ? null
       : route.name === 'case' || route.name === 'new-invoice'
         ? 'cases'
@@ -202,6 +228,8 @@ export default function App() {
           />
         )}
 
+        {route.name === 'create-org' && <CreateOrg onCreated={handleOrgCreated} />}
+
         {route.name === 'dashboard' && (
           <Dashboard
             key={route.orgId}
@@ -209,8 +237,13 @@ export default function App() {
             onOpenCase={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
             onNewInvoice={() => setRoute({ name: 'new-invoice', orgId: route.orgId })}
             onViewCases={() => setRoute({ name: 'cases', orgId: route.orgId })}
+            onOpenImport={() => setRoute({ name: 'import', orgId: route.orgId })}
+            onOpenSettings={() => setRoute({ name: 'settings', orgId: route.orgId })}
+            showOnboarding={freshOrgId === route.orgId}
           />
         )}
+
+        {route.name === 'reports' && <ReportsPage key={route.orgId} orgId={route.orgId} />}
 
         {route.name === 'cases' && (
           <CaseList
