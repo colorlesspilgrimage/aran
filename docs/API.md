@@ -339,3 +339,12 @@ Sample payload:
 |---|---|---|---|
 | `GET /api/orgs/{org}/inbound/unmatched` | viewer | `?limit=` (default 50) | `200 {"unmatched":[{"id","from_addr","to_addr","subject","body_text","message_id","in_reply_to","received_at","reason","created_at"}]}` newest first; replies that match no case are stored here by the poller and never dropped |
 | `DELETE /api/orgs/{org}/inbound/unmatched/{id}` | approver | — | `204`; `404 not_found` |
+
+## Sending kill switch
+
+Org setting `sending_paused` (via `PUT /api/orgs/{org}/settings`,
+`{"sending_paused":"true"}`) stops all outbound delivery: the engine tick
+leaves messages queued, sends nothing, and reports `"sending_paused":true`.
+Cases still advance and inbound/approvals still process; set it back to
+`"false"` to deliver the queued mail. The UI exposes it under Settings →
+Automation → Sending.

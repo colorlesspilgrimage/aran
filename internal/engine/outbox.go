@@ -14,6 +14,12 @@ func (e *Engine) deliverOutbox(ctx context.Context, now time.Time, caseFilter ty
 	if e.cfg.Repo == nil {
 		return
 	}
+	// Per-org kill switch: when "sending_paused" is true nothing leaves the
+	// outbox. Messages stay queued and are sent once the org resumes.
+	if v, err := e.cfg.Repo.GetSetting(ctx, "sending_paused"); err == nil && strings.EqualFold(strings.TrimSpace(v), "true") {
+		rep.SendingPaused = true
+		return
+	}
 	items, err := e.cfg.Repo.ListPendingOutbox(ctx, 200)
 	if err != nil {
 		rep.addErr(fmt.Sprintf("list outbox: %v", err))
