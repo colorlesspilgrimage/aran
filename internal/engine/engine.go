@@ -75,6 +75,7 @@ type Report struct {
 	Escalated         int      `json:"escalated"`
 	Sent              int      `json:"sent"`
 	Inbound           int      `json:"inbound"`
+	Unmatched         int      `json:"unmatched"`
 	Payments          int      `json:"payments"`
 	WebhooksDelivered int      `json:"webhooks_delivered"`
 	WebhooksFailed    int      `json:"webhooks_failed"`
@@ -548,12 +549,14 @@ func (e *Engine) RecordPayment(ctx context.Context, in PaymentInput) (PaymentRes
 }
 
 type InboundResult struct {
-	Matched    bool
-	CaseID     types.ID
-	Message    types.Message
-	Intent     string
-	Transition *types.CaseTransition
-	DNCCreated bool
+	Matched          bool
+	Unmatched        bool
+	CaseID           types.ID
+	Message          types.Message
+	UnmatchedMessage types.UnmatchedInbound
+	Intent           string
+	Transition       *types.CaseTransition
+	DNCCreated       bool
 }
 
 // RecordInbound stores an inbound message, matches it to a case, classifies it
