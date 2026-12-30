@@ -80,6 +80,23 @@ func (r *Report) addErr(msg string) {
 	r.Errors = append(r.Errors, msg)
 }
 
+// PaymentImportReport summarizes a bank/statement CSV import.
+type PaymentImportReport struct {
+	Rows     int      `json:"rows"`
+	Recorded int      `json:"recorded"`
+	Skipped  int      `json:"skipped"`
+	Errors   []string `json:"errors,omitempty"`
+}
+
+// ImportPaymentsCSV reads a statement CSV (columns: date, amount, reference,
+// invoice_number; amount in dollars or c:<cents>) and records each matched
+// row as a payment on the invoice with that number, closing the case when the
+// invoice is paid in full. Unmatched rows are skipped and reported, never
+// fatal. actor is recorded on the audit trail.
+func (e *Engine) ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (PaymentImportReport, error) {
+	return PaymentImportReport{}, ErrNotImplemented
+}
+
 func (e *Engine) now() time.Time {
 	if e.cfg.Now != nil {
 		t := e.cfg.Now()
