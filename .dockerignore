@@ -1,0 +1,38 @@
+# version control / worktrees
+.git
+.github
+**/.git
+worktrees
+.worktrees
+*-wt-*
+
+# local data and build output
+data
+backups
+out
+bin
+aran
+aranctl
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.tar.gz
+*.zip
+coverage.out
+
+# frontend artifacts (rebuilt in the ui stage)
+node_modules
+ui/node_modules
+ui/dist
+ui/.vite
+
+# local env / editor
+.env
+.env.*
+.vscode
+.idea
+.DS_Store
+*.swp
+
+# docs are not needed at runtime
+docs
