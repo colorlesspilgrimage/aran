@@ -309,11 +309,13 @@ Builds write structured JSON logs to stdout using `log/slog`:
 - Worker ticks and startup/fatal errors are logged with the same JSON handler.
 
 `ARAN_LOG_LEVEL` selects the level (`debug`, `info` default, `warn`, `error`).
-Request logging is not implemented yet; put access logs in the reverse proxy
-(Caddy/nginx). Collect container logs with `docker compose logs`/your log
-driver, or systemd journal for the binary. Never enable `-dev` in production:
-it prints login codes in clear text. The master key and sealed secrets are
-never logged.
+Every request also emits one `{"msg":"http request","method":...,"path":...,
+"status":...,"bytes":...,"duration_ms":...,"remote":...}` line. The query
+string is deliberately omitted so approval links and invite tokens never reach
+the logs; keep reverse-proxy access logs if you need full URLs. Collect
+container logs with `docker compose logs`/your log driver, or systemd journal
+for the binary. Never enable `-dev` in production: it prints login codes in
+clear text. The master key and sealed secrets are never logged.
 
 ---
 
