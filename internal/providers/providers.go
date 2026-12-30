@@ -3,10 +3,9 @@ package providers
 import (
 	"context"
 	"encoding/json"
-	"errors"
+	"fmt"
+	"strings"
 )
-
-var ErrNotImplemented = errors.New("providers: not implemented")
 
 // Task routes a request to a model. The router maps Task to a provider+model.
 type Task string
@@ -64,7 +63,36 @@ type Config struct {
 	AccountID    string `json:"account_id,omitempty"`
 }
 
-// New builds a Gateway for cfg.
+// New builds a Gateway for cfg. Unknown kinds are rejected.
 func New(cfg Config) (Gateway, error) {
-	return nil, ErrNotImplemented
+	kind := strings.ToLower(strings.TrimSpace(cfg.Kind))
+	switch kind {
+	case KindOpenAI, KindAnthropic, KindOpenAICompat, KindCodexOAuth, KindClaudeOAuth:
+	default:
+		return nil, fmt.Errorf("providers: unknown provider kind %q", cfg.Kind)
+	}
+
+	baseRaw := strings.TrimSpace(cfg.BaseURL)
+	if baseRaw == "" {
+		var ok bool
+		baseRaw, ok = defaultBaseURL(kind)
+		if !ok {
+			return nil, fmt.Errorf("providers: %s requires base_url", kind)
+		}
+	}
+	base, allowLoopback, err := validateBaseURL(baseRaw, kind)
+	if err != nil {
+		return nil, err
+	}
+
+	cfg.Kind = kind
+	if kind == KindCodexOAuth && strings.TrimSpace(cfg.Model) == "" {
+		cfg.Model = DefaultCodexModel
+	}
+	return &gateway{
+		kind:   kind,
+		cfg:    cfg,
+		base:   base,
+		client: newSSRFClient(allowLoopback),
+	}, nil
 }
