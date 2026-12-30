@@ -177,6 +177,9 @@ func (w slogLineWriter) Write(p []byte) (int, error) {
 type orgMailSender struct {
 	ctrl   *store.Control
 	sealer *secrets.Sealer
+	dev    bool
+	logger *slog.Logger
+	fake   *mail.FakeMail
 }
 
 func (s *orgMailSender) Name() string { return "org" }
@@ -192,6 +195,18 @@ func (s *orgMailSender) Send(ctx context.Context, m mail.Outbound) (mail.Sent, e
 	}
 	mc, err := ce.GetMailConfig(ctx, orgID)
 	if err != nil {
+		// In dev mode an org without a mailbox still "sends" to an in-memory
+		// fake so the approval-email and notification flows can be exercised
+		// locally. The message is logged so the links are reachable.
+		if s.dev && errors.Is(err, store.ErrNotFound) {
+			if s.fake == nil {
+				s.fake = mail.NewFakeMail()
+			}
+			if s.logger != nil {
+				s.logger.Info("dev mail", "to", m.To, "subject", m.Subject, "body", m.Body)
+			}
+			return s.fake.Send(ctx, m)
+		}
 		return mail.Sent{}, fmt.Errorf("aran: org mail config: %w", err)
 	}
 	var secret []byte
@@ -752,7 +767,7 @@ func runServe(args []string) error {
 		OutDir:         me.outDir(),
 		ApprovalSecret: deriveApprovalSecret(masterKey),
 		BaseURL:        pubBase,
-		Mail:           &orgMailSender{ctrl: engCtrl, sealer: sealer},
+		Mail:           &orgMailSender{ctrl: engCtrl, sealer: sealer, dev: *dev, logger: logger},
 		Logger:         logger,
 		LogWriter:      slogLineWriter{logger: logger},
 	}

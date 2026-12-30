@@ -302,18 +302,15 @@ binary.
 
 ## 7. Logging
 
-Current builds write plain-text lines to stdout/stderr:
+Builds write structured JSON logs to stdout using `log/slog`:
 
-- `aran listening on <addr>` on serve start.
-- `aran worker started (interval ...)` and one summary line per org tick
-  (`aran worker: tick org <id>: jobs=... overdue=... reminders=... escalated=...
-  sent=... inbound=... payments=... errors=...`).
-- `aran dev: login code for <email>: <code>` **only when `-dev` is set**.
-- Startup/fatal errors from commands (`aran <cmd>: ...`), plus dev-mode
-  notices such as unimplemented invite mail.
+- `{"msg":"aran listening","addr":...,"base_url":...}` on serve start.
+- `{"msg":"dev login code","email":...,"code":...}` **only when `-dev` is set**.
+- Worker ticks and startup/fatal errors are logged with the same JSON handler.
 
-`ARAN_LOG_LEVEL` is reserved; structured/JSON logs and request logging are not
-implemented yet. Collect container logs with `docker compose logs`/your log
+`ARAN_LOG_LEVEL` selects the level (`debug`, `info` default, `warn`, `error`).
+Request logging is not implemented yet; put access logs in the reverse proxy
+(Caddy/nginx). Collect container logs with `docker compose logs`/your log
 driver, or systemd journal for the binary. Never enable `-dev` in production:
 it prints login codes in clear text. The master key and sealed secrets are
 never logged.

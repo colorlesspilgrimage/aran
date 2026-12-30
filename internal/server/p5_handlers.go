@@ -212,6 +212,13 @@ func (s *Server) handleNotifyApproval(w http.ResponseWriter, r *http.Request) {
 		Body:    body,
 		Headers: map[string]string{"From": from},
 	}); err != nil {
+		// A missing per-org mail config surfaces as ErrNotFound from the
+		// sender; that means mail is not available for this org, not that
+		// the approval is missing.
+		if errors.Is(err, store.ErrNotFound) {
+			writeError(w, http.StatusServiceUnavailable, "mail_unavailable", "mail transport is not configured for this organization")
+			return
+		}
 		s.fail(w, err)
 		return
 	}

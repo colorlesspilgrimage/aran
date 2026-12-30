@@ -138,6 +138,7 @@ code="$(curl -sS -o "$TMP_DIR/req.json" -w '%{http_code}' \
 OTP=""
 for _ in $(seq 1 40); do
   OTP="$(sed -n "s|^aran dev: login code for ${EMAIL}: \([0-9][0-9]*\)$|\1|p" "$LOG" | tail -n 1)"
+  [ -z "$OTP" ] && OTP="$(grep -oE '"code":"[0-9]{6}"' "$LOG" | tail -n 1 | grep -oE "[0-9]{6}")"
   [ -n "$OTP" ] && break
   sleep 0.25
 done
