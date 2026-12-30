@@ -158,6 +158,11 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
   const [orgError, setOrgError] = useState<string | null>(null);
   const [orgStatus, setOrgStatus] = useState<string | null>(null);
 
+  const [sendingPaused, setSendingPaused] = useState(false);
+  const [sendingBusy, setSendingBusy] = useState(false);
+  const [sendingError, setSendingError] = useState<string | null>(null);
+  const [sendingStatus, setSendingStatus] = useState<string | null>(null);
+
   const [playbook, setPlaybook] = useState<Playbook | null>(null);
   const [form, setForm] = useState<PlaybookFormState | null>(null);
   const [packReviewed, setPackReviewed] = useState(true);
@@ -180,6 +185,27 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
     setOrgName(next.org_name ?? '');
     setOrgAddress(next.org_address ?? '');
     setReplyDomain(next.reply_domain ?? '');
+    setSendingPaused(next.sending_paused === 'true');
+  }
+
+  async function handleToggleSending(paused: boolean) {
+    setSendingBusy(true);
+    setSendingError(null);
+    setSendingStatus(null);
+    try {
+      const payload: Settings = { ...settings, sending_paused: paused ? 'true' : 'false' };
+      const res = await api.saveSettings(orgId, payload);
+      applyOrgSettings({ ...payload, ...(res.settings ?? {}) });
+      setSendingStatus(
+        paused
+          ? 'Sending paused. Nothing will leave the outbox until you resume.'
+          : 'Sending resumed.',
+      );
+    } catch (err) {
+      setSendingError(errorMessage(err));
+    } finally {
+      setSendingBusy(false);
+    }
   }
 
   useEffect(() => {
@@ -983,6 +1009,45 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
                   </button>
                 </div>
               </form>
+
+              <section
+                className="panel panel-pad settings-section settings-panel-gap"
+                aria-labelledby="sending-heading"
+              >
+                <h2 className="panel-title" id="sending-heading">
+                  Sending
+                </h2>
+                <p className="hint panel-hint">
+                  Emergency stop. While paused, no message leaves the outbox and nothing is
+                  emailed to debtors; queued messages wait until you resume.
+                </p>
+                {sendingError && (
+                  <div className="alert" role="alert">
+                    <p>{sendingError}</p>
+                  </div>
+                )}
+                {sendingStatus && (
+                  <p className="form-status" role="status">
+                    {sendingStatus}
+                  </p>
+                )}
+                <div className="field-check">
+                  <input
+                    id="sending-paused"
+                    type="checkbox"
+                    checked={sendingPaused}
+                    onChange={(e) => handleToggleSending(e.target.checked)}
+                    disabled={sendingBusy}
+                    aria-describedby="sending-paused-hint"
+                  />
+                  <div>
+                    <label htmlFor="sending-paused">Pause all sending</label>
+                    <p className="hint" id="sending-paused-hint">
+                      Use this if a campaign is going wrong or a compliance question is open.
+                    </p>
+                  </div>
+                </div>
+              </section>
 
               <form
                 className="panel panel-pad settings-form settings-panel-gap"

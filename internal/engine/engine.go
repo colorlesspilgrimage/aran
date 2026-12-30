@@ -76,6 +76,7 @@ type Report struct {
 	Sent              int      `json:"sent"`
 	Inbound           int      `json:"inbound"`
 	Unmatched         int      `json:"unmatched"`
+	SendingPaused     bool     `json:"sending_paused,omitempty"`
 	Payments          int      `json:"payments"`
 	WebhooksDelivered int      `json:"webhooks_delivered"`
 	WebhooksFailed    int      `json:"webhooks_failed"`
