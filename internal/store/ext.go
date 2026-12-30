@@ -32,6 +32,11 @@ type OrgExt interface {
 	CreateInboundClass(ctx context.Context, c types.InboundClass) (types.InboundClass, error)
 	ListInboundClasses(ctx context.Context, messageID types.ID) ([]types.InboundClass, error)
 
+	// --- unmatched inbound ---
+	CreateUnmatchedInbound(ctx context.Context, u types.UnmatchedInbound) (types.UnmatchedInbound, error)
+	ListUnmatchedInbound(ctx context.Context, limit int) ([]types.UnmatchedInbound, error)
+	DeleteUnmatchedInbound(ctx context.Context, id string) error
+
 	// --- outbox ---
 	EnqueueOutbox(ctx context.Context, o types.OutboxItem) (types.OutboxItem, error)
 	ListPendingOutbox(ctx context.Context, limit int) ([]types.OutboxItem, error)

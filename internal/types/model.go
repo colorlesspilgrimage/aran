@@ -17,6 +17,21 @@ type Playbook struct {
 	CreatedAt time.Time `json:"created_at"`
 }
 
+// UnmatchedInbound is an inbound message that did not match any case. It is
+// persisted in a per-org queue instead of being dropped.
+type UnmatchedInbound struct {
+	ID         ID        `json:"id"`
+	FromAddr   string    `json:"from_addr"`
+	ToAddr     string    `json:"to_addr"`
+	Subject    string    `json:"subject"`
+	BodyText   string    `json:"body_text"`
+	MessageID  string    `json:"message_id"`
+	InReplyTo  string    `json:"in_reply_to"`
+	ReceivedAt time.Time `json:"received_at"`
+	Reason     string    `json:"reason"`
+	CreatedAt  time.Time `json:"created_at"`
+}
+
 // DebtorLink connects two debtors (officer, owner, parent, subsidiary, guarantor).
 type DebtorLink struct {
 	ID              ID        `json:"id"`

@@ -34,6 +34,8 @@ func (e *Engine) pollInbound(ctx context.Context, now time.Time, rep *Report) {
 		}
 		if res.Matched {
 			rep.Inbound++
+		} else if res.Unmatched {
+			rep.Unmatched++
 		}
 	}
 }
@@ -51,7 +53,24 @@ func (e *Engine) recordInbound(ctx context.Context, in mail.Inbound) (InboundRes
 		return InboundResult{}, err
 	}
 	if !matched {
-		return InboundResult{Matched: false}, nil
+		res := InboundResult{Matched: false, Unmatched: true}
+		saved, uerr := e.cfg.Repo.CreateUnmatchedInbound(ctx, types.UnmatchedInbound{
+			ID:         types.NewID("unm"),
+			FromAddr:   in.From,
+			ToAddr:     in.To,
+			Subject:    in.Subject,
+			BodyText:   in.Body,
+			MessageID:  in.MessageID,
+			InReplyTo:  in.InReplyTo,
+			ReceivedAt: receivedAt,
+			Reason:     "no matching case",
+			CreatedAt:  now,
+		})
+		if uerr != nil {
+			return res, fmt.Errorf("store unmatched inbound: %w", uerr)
+		}
+		res.UnmatchedMessage = saved
+		return res, nil
 	}
 	res := InboundResult{Matched: true, CaseID: c.ID}
 

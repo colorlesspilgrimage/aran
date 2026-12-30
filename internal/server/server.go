@@ -198,6 +198,8 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/orgs/{org}/import/invoices", s.handleImportInvoices)
 	m.HandleFunc("POST /api/orgs/{org}/import/payments", s.handleImportPayments)
 	m.HandleFunc("POST /api/orgs/{org}/import/stripe", s.handleImportStripe)
+	m.HandleFunc("GET /api/orgs/{org}/inbound/unmatched", s.handleListUnmatchedInbound)
+	m.HandleFunc("DELETE /api/orgs/{org}/inbound/unmatched/{id}", s.handleDeleteUnmatchedInbound)
 	m.HandleFunc("POST /api/orgs/{org}/engine/tick", s.handleEngineTick)
 	m.HandleFunc("GET /api/orgs/{org}/approvals", s.handleListApprovals)
 	m.HandleFunc("POST /api/orgs/{org}/approvals/{id}/decide", s.handleDecideApproval)

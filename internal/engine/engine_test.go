@@ -38,6 +38,7 @@ type fakeRepo struct {
 	aprByKey  map[string]types.ID
 	ptps      map[types.ID]types.PTP
 	classes   []types.InboundClass
+	unmatched []types.UnmatchedInbound
 	dnc       []types.DNCEntry
 	jobs      map[types.ID]types.Job
 	jobOrder  []types.ID
@@ -349,6 +350,29 @@ func (f *fakeRepo) CreateInboundClass(ctx context.Context, c types.InboundClass)
 	}
 	f.classes = append(f.classes, c)
 	return c, nil
+}
+func (f *fakeRepo) CreateUnmatchedInbound(ctx context.Context, u types.UnmatchedInbound) (types.UnmatchedInbound, error) {
+	if u.ID == "" {
+		u.ID = types.NewID("unm")
+	}
+	f.unmatched = append(f.unmatched, u)
+	return u, nil
+}
+func (f *fakeRepo) ListUnmatchedInbound(ctx context.Context, limit int) ([]types.UnmatchedInbound, error) {
+	out := append([]types.UnmatchedInbound(nil), f.unmatched...)
+	if limit > 0 && len(out) > limit {
+		out = out[:limit]
+	}
+	return out, nil
+}
+func (f *fakeRepo) DeleteUnmatchedInbound(ctx context.Context, id string) error {
+	for i, u := range f.unmatched {
+		if string(u.ID) == id {
+			f.unmatched = append(f.unmatched[:i], f.unmatched[i+1:]...)
+			return nil
+		}
+	}
+	return store.ErrNotFound
 }
 func (f *fakeRepo) EnqueueOutbox(ctx context.Context, o types.OutboxItem) (types.OutboxItem, error) {
 	if o.IdempotencyKey != "" {
@@ -968,6 +992,45 @@ func TestRecordInboundUnmatchedReturnsNotMatched(t *testing.T) {
 	}
 	if len(f.trans) != 0 {
 		t.Fatalf("transitions = %d, want 0", len(f.trans))
+	}
+	if len(f.unmatched) != 1 {
+		t.Fatalf("unmatched stored = %d, want 1", len(f.unmatched))
+	}
+	u := f.unmatched[0]
+	if u.FromAddr != "stranger@example.com" || u.ToAddr != "someone@mail.acme.test" ||
+		u.Subject != "Hello" || u.BodyText != "Who is this?" ||
+		u.MessageID != "<in-4@example.com>" || u.Reason != "no matching case" {
+		t.Fatalf("unmatched row = %+v", u)
+	}
+	if !res.Unmatched || res.UnmatchedMessage.ID != u.ID {
+		t.Fatalf("result = %+v, want unmatched row %s", res, u.ID)
+	}
+}
+
+func TestTickRecordsUnmatchedInboundAndCountsIt(t *testing.T) {
+	now := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	e, f, fm := newTestEngine(t, now, playbook.Default(nil))
+	seedCase(f, "case_1", "inv_1", "deb_1", "ct_1", types.StatePastDue, 1, 50000, "2026-01-10", "debtor@example.com")
+	fm.Inject(mail.Inbound{
+		From:       "stranger@example.com",
+		To:         "someone@mail.acme.test",
+		Subject:    "Question",
+		Body:       "No case for me",
+		MessageID:  "<in-5@example.com>",
+		ReceivedAt: now,
+	})
+	rep, err := e.Tick(context.Background())
+	if err != nil {
+		t.Fatalf("Tick: %v", err)
+	}
+	if rep.Unmatched != 1 {
+		t.Fatalf("Unmatched = %d, want 1 (errors %v)", rep.Unmatched, rep.Errors)
+	}
+	if rep.Inbound != 0 {
+		t.Fatalf("Inbound = %d, want 0", rep.Inbound)
+	}
+	if len(f.unmatched) != 1 || f.unmatched[0].Reason != "no matching case" {
+		t.Fatalf("unmatched rows = %+v", f.unmatched)
 	}
 }
 
