@@ -1186,8 +1186,8 @@ func (s *Server) handlePutMail(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	kind := strings.ToLower(strings.TrimSpace(req.Kind))
-	if kind != "gmail" && kind != "smtp" {
-		writeError(w, http.StatusBadRequest, "invalid_kind", "kind must be gmail or smtp")
+	if kind != "gmail" && kind != "smtp" && kind != "graph" {
+		writeError(w, http.StatusBadRequest, "invalid_kind", "kind must be gmail, graph or smtp")
 		return
 	}
 	address := strings.TrimSpace(req.Address)

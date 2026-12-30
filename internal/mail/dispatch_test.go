@@ -30,7 +30,7 @@ func TestNewTransportDispatch(t *testing.T) {
 		t.Fatalf("gmail transport = %T (%s)", tr, tr.Name())
 	}
 
-	for _, kind := range []string{"graph", "imap", "carrier-pigeon", ""} {
+	for _, kind := range []string{"imap", "carrier-pigeon", ""} {
 		if _, err := NewTransport(Config{Kind: kind}); !errors.Is(err, ErrNotSupported) {
 			t.Errorf("NewTransport(%q) err = %v, want ErrNotSupported", kind, err)
 		}
@@ -62,24 +62,21 @@ func TestNewSourceDispatch(t *testing.T) {
 		t.Fatalf("smtp source = %T (%s)", src, src.Name())
 	}
 
-	for _, kind := range []string{"graph", "unknown", ""} {
+	for _, kind := range []string{"unknown", ""} {
 		if _, err := NewSource(Config{Kind: kind}); !errors.Is(err, ErrNotSupported) {
 			t.Errorf("NewSource(%q) err = %v, want ErrNotSupported", kind, err)
 		}
 	}
 }
 
-func TestGraphErrorIsClear(t *testing.T) {
+func TestGraphRequiresSecret(t *testing.T) {
 	_, err := NewTransport(Config{Kind: "graph"})
-	if !errors.Is(err, ErrNotSupported) {
-		t.Fatalf("err = %v, want ErrNotSupported", err)
-	}
-	if got := err.Error(); got == "" || !contains(got, "graph") {
-		t.Errorf("err = %q, want mention of graph", got)
+	if err == nil || !contains(err.Error(), "graph") {
+		t.Fatalf("transport err = %v, want graph secret error", err)
 	}
 	_, err = NewSource(Config{Kind: "graph"})
-	if !errors.Is(err, ErrNotSupported) || !contains(err.Error(), "graph") {
-		t.Errorf("source graph err = %v", err)
+	if err == nil || !contains(err.Error(), "graph") {
+		t.Fatalf("source err = %v, want graph secret error", err)
 	}
 }
 
