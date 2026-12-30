@@ -21,6 +21,7 @@ import (
 	"github.com/colorlesspilgrimage/aran/internal/playbook"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
+	"github.com/colorlesspilgrimage/aran/internal/webhook"
 )
 
 // ErrNotImplemented is returned by the contract stubs until the engine lands.
@@ -50,6 +51,7 @@ type Config struct {
 	Agent           AgentRunner
 	Discovery       DiscoveryRunner
 	OutDir          string
+	Webhooks        *webhook.Dispatcher
 }
 
 type Engine struct {
@@ -58,6 +60,7 @@ type Engine struct {
 	mu          sync.Mutex
 	sentKeys    map[string]bool
 	lastInbound time.Time
+	whErrs      []string
 }
 
 func New(cfg Config) *Engine {
@@ -66,14 +69,18 @@ func New(cfg Config) *Engine {
 
 // Report summarizes one engine pass.
 type Report struct {
-	Jobs      int      `json:"jobs"`
-	Overdue   int      `json:"overdue"`
-	Reminders int      `json:"reminders"`
-	Escalated int      `json:"escalated"`
-	Sent      int      `json:"sent"`
-	Inbound   int      `json:"inbound"`
-	Payments  int      `json:"payments"`
-	Errors    []string `json:"errors,omitempty"`
+	Jobs              int      `json:"jobs"`
+	Overdue           int      `json:"overdue"`
+	Reminders         int      `json:"reminders"`
+	Escalated         int      `json:"escalated"`
+	Sent              int      `json:"sent"`
+	Inbound           int      `json:"inbound"`
+	Payments          int      `json:"payments"`
+	WebhooksDelivered int      `json:"webhooks_delivered"`
+	WebhooksFailed    int      `json:"webhooks_failed"`
+	Delivered         int      `json:"-"`
+	Failed            int      `json:"-"`
+	Errors            []string `json:"errors,omitempty"`
 }
 
 func (r *Report) addErr(msg string) {
@@ -94,7 +101,7 @@ type PaymentImportReport struct {
 // invoice is paid in full. Unmatched rows are skipped and reported, never
 // fatal. actor is recorded on the audit trail.
 func (e *Engine) ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (PaymentImportReport, error) {
-	return PaymentImportReport{}, ErrNotImplemented
+	return e.importPaymentsCSV(ctx, r, actor)
 }
 
 func (e *Engine) now() time.Time {
@@ -215,6 +222,13 @@ func (e *Engine) applyTransitionGate(ctx context.Context, c types.Case, ev types
 			updated = fixed
 		}
 	}
+	e.enqueueWebhook(ctx, webhookEventCaseMoved, updated.ID, map[string]any{
+		"from":             string(c.State),
+		"to":               string(updated.State),
+		"transition_event": string(ev),
+		"reason":           reason,
+		"actor":            actor,
+	})
 	return dec, &tr, updated, nil
 }
 
@@ -280,6 +294,17 @@ func (e *Engine) Tick(ctx context.Context) (Report, error) {
 		e.pollInbound(ctx, now, &rep)
 	}
 	e.deliverOutbox(ctx, now, "", &rep)
+	if e.cfg.Webhooks != nil {
+		delivered, failed, werr := e.cfg.Webhooks.Dispatch(ctx, 50)
+		rep.WebhooksDelivered = delivered
+		rep.WebhooksFailed = failed
+		rep.Delivered = delivered
+		rep.Failed = failed
+		if werr != nil {
+			rep.addErr(fmt.Sprintf("webhooks: %v", werr))
+		}
+	}
+	e.drainWebhookErrors(&rep)
 	return rep, nil
 }
 
@@ -329,6 +354,7 @@ func (e *Engine) ProcessCase(ctx context.Context, caseID types.ID, actor string)
 		}
 	}
 	e.deliverOutbox(ctx, now, caseID, &rep)
+	e.drainWebhookErrors(&rep)
 	return rep, nil
 }
 
@@ -391,6 +417,14 @@ func (e *Engine) RecordPayment(ctx context.Context, in PaymentInput) (PaymentRes
 	if err != nil {
 		return PaymentResult{}, err
 	}
+	e.enqueueWebhook(ctx, webhookEventPayment, c.ID, map[string]any{
+		"payment_id":     string(pay.ID),
+		"amount_cents":   pay.AmountCents,
+		"method":         pay.Method,
+		"reference":      pay.Reference,
+		"invoice_number": inv.Number,
+		"state":          string(c.State),
+	})
 
 	outstandingBefore := inv.OutstandingCents()
 	alloc := in.AmountCents

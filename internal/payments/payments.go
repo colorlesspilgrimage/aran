@@ -159,6 +159,89 @@ func (c *Client) CreatePaymentLink(ctx context.Context, in LinkInput) (Link, err
 	return Link{ID: parsed.ID, URL: parsed.URL, AmountCents: in.AmountCents}, nil
 }
 
+// Invoice is an open Stripe invoice normalised for the app's CSV importer.
+type Invoice struct {
+	ID            string
+	Number        string
+	CustomerName  string
+	CustomerEmail string
+	AmountCents   int64
+	Currency      string
+	DueDate       string
+	Status        string
+	CreatedAt     time.Time
+}
+
+// ListOpenInvoices lists up to 100 open invoices from Stripe.
+func (c *Client) ListOpenInvoices(ctx context.Context) ([]Invoice, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.baseURL+"/v1/invoices?status=open&limit=100", nil)
+	if err != nil {
+		return nil, fmt.Errorf("payments: build request: %w", err)
+	}
+	req.Header.Set("Authorization", "Bearer "+c.apiKey)
+
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("payments: list invoices: %w", err)
+	}
+	defer resp.Body.Close()
+
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("payments: read response: %w", err)
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var apiErr struct {
+			Error struct {
+				Message string `json:"message"`
+			} `json:"error"`
+		}
+		_ = json.Unmarshal(body, &apiErr)
+		if msg := strings.TrimSpace(apiErr.Error.Message); msg != "" {
+			return nil, fmt.Errorf("payments: stripe returned %s: %s", resp.Status, msg)
+		}
+		return nil, fmt.Errorf("payments: stripe returned %s", resp.Status)
+	}
+
+	var parsed struct {
+		Data []struct {
+			ID            string `json:"id"`
+			Number        string `json:"number"`
+			CustomerName  string `json:"customer_name"`
+			CustomerEmail string `json:"customer_email"`
+			AmountDue     int64  `json:"amount_due"`
+			Currency      string `json:"currency"`
+			DueDate       int64  `json:"due_date"`
+			Status        string `json:"status"`
+			Created       int64  `json:"created"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(body, &parsed); err != nil {
+		return nil, fmt.Errorf("payments: decode response: %w", err)
+	}
+	out := make([]Invoice, 0, len(parsed.Data))
+	for _, raw := range parsed.Data {
+		inv := Invoice{
+			ID:            raw.ID,
+			Number:        raw.Number,
+			CustomerName:  raw.CustomerName,
+			CustomerEmail: raw.CustomerEmail,
+			AmountCents:   raw.AmountDue,
+			Currency:      raw.Currency,
+			Status:        raw.Status,
+		}
+		if raw.DueDate > 0 {
+			inv.DueDate = time.Unix(raw.DueDate, 0).UTC().Format("2006-01-02")
+		}
+		if raw.Created > 0 {
+			inv.CreatedAt = time.Unix(raw.Created, 0).UTC()
+		}
+		out = append(out, inv)
+	}
+	return out, nil
+}
+
 // Event is the normalised subset of a Stripe webhook the app cares about.
 type Event struct {
 	ID          string

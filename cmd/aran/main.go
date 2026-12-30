@@ -31,6 +31,7 @@ import (
 	"github.com/colorlesspilgrimage/aran/internal/server"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
+	"github.com/colorlesspilgrimage/aran/internal/webhook"
 	"github.com/colorlesspilgrimage/aran/packs"
 )
 
@@ -539,6 +540,10 @@ func (m *multiEngine) openServices(ctx context.Context, orgID types.ID) (*engine
 		return nil, nil, nil, nil, err
 	}
 
+	var webhooks *webhook.Dispatcher
+	if repo.OrgExt != nil {
+		webhooks = webhook.New(repo, nil, time.Now)
+	}
 	engCfg := engine.Config{
 		Repo:         repo,
 		Mail:         transport,
@@ -551,6 +556,7 @@ func (m *multiEngine) openServices(ctx context.Context, orgID types.ID) (*engine
 		DailySendCap: 25,
 		Agent:        agentEngineAdapter{rt: rt},
 		OutDir:       outDir,
+		Webhooks:     webhooks,
 	}
 	if discRunner != nil {
 		engCfg.Discovery = discoveryAdapter{r: discRunner}
@@ -636,6 +642,15 @@ func (m *multiEngine) ImportInvoicesCSV(ctx context.Context, r io.Reader, actor 
 	}
 	defer cleanup()
 	return eng.ImportInvoicesCSV(ctx, r, actor)
+}
+
+func (m *multiEngine) ImportPaymentsCSV(ctx context.Context, r io.Reader, actor string) (engine.PaymentImportReport, error) {
+	eng, cleanup, err := m.engineForCtx(ctx)
+	if err != nil {
+		return engine.PaymentImportReport{}, err
+	}
+	defer cleanup()
+	return eng.ImportPaymentsCSV(ctx, r, actor)
 }
 
 func (m *multiEngine) Metrics(ctx context.Context) (types.Metrics, []types.AgingBucket, error) {

@@ -141,6 +141,8 @@ caps noted below). IDs are opaque prefixed strings (`org_`, `usr_`, `case_`,
 | `POST /api/orgs/{org}/invoices` | approver | `{"number":"INV-1","debtor_id":"deb_...","amount_cents":125000,"currency":"USD","issue_date":"YYYY-MM-DD","due_date":"YYYY-MM-DD","description":"..."}` | `201 {"invoice","case"}` (creates case in `open`); `400 invalid_number\|invalid_debtor\|invalid_amount\|invalid_issue_date\|invalid_due_date`; `404 debtor_not_found` |
 | `GET /api/orgs/{org}/invoices/{id}` | viewer | — | `200 {"invoice":{...}}` |
 | `POST /api/orgs/{org}/import/invoices` | approver | CSV body, `Content-Type: text/csv` or `text/plain` | `200 {"report":{"rows","created","skipped","errors?"}}`; `415 unsupported_media_type`; `413 body_too_large` (>4 MiB) |
+| `POST /api/orgs/{org}/import/payments` | approver | CSV body (`date,amount,reference,invoice_number`; amount in dollars or `c:<cents>`) | `200 {"report":{"rows","recorded","skipped","errors?"}}`; unmatched rows are skipped and reported |
+| `POST /api/orgs/{org}/import/stripe` | approver | none; uses the org's `stripe_secret_key` setting | Lists open Stripe invoices and imports them as invoices/cases; `200 {"report":{...},"invoices":N}`; `400 stripe_not_configured`; `503 engine_unavailable` |
 
 CSV columns: required `number`, `debtor_name`, `amount`, `due_date`;
 optional `debtor_kind` (`business` default, `consumer`), `debtor_email`,
@@ -305,10 +307,27 @@ presence) and sealed with the master key bound to the org id.
 
 The P5 routes above (`/api/health`, `/reports/summary`, `/export/*.csv`,
 `/export.zip`, `/approvals/{id}/notify`, `/api/approvals/act`,
-`/cases/{id}/payment-link`, `/api/webhooks/stripe/{org}`) are supplied by the
-P5 server/payments/notify workstreams and are documented here as part of the
-public API contract. Until those routes are integrated, they answer
-`404 not_found` on earlier builds. Shapes follow the server's existing
-conventions: org-scoped routes require viewer+ (or approver+ for mutations),
-errors use the envelope above, and the webhook verifies `Stripe-Signature`
-against the org's webhook signing secret before recording payments.
+`/cases/{id}/payment-link`, `/api/webhooks/stripe/{org}`) are part of the
+public API. Shapes follow the server's existing conventions: org-scoped routes
+require viewer+ (or approver+ for mutations), errors use the envelope above,
+and the webhook verifies `Stripe-Signature` against the org's webhook signing
+secret before recording payments.
+
+## Outbound webhooks
+
+Set the org settings `webhook_url` and `webhook_secret` (via
+`PUT /api/orgs/{org}/settings`). The engine then enqueues and delivers
+webhooks on each case transition (`case.transition`) and each recorded payment
+(`payment.recorded`), dispatched at the end of every tick. Each POST carries
+`X-Aran-Signature: sha256=<hex HMAC-SHA256 of "<unix-ts>.<raw body>" with the
+secret>` and `X-Aran-Timestamp: <unix-ts>`. Deliveries retry on failure and are
+marked `dead` after 5 attempts; the tick report includes `webhooks_delivered`
+and `webhooks_failed`.
+
+Sample payload:
+
+```json
+{"actor":"human:usr_...","case_id":"case_...","event":"case.transition",
+ "from":"past_due","invoice_number":"INV-800","reason":"payment recorded",
+ "state":"paid_late","to":"paid_late","transition_event":"payment_full"}
+```

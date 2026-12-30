@@ -1,7 +1,9 @@
 package server
 
 import (
+	"bytes"
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -522,4 +524,115 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"received": true, "case": res.Case})
+}
+
+// paymentsBaseURLOverride, when non-empty, overrides the Stripe API base URL
+// used by handleImportStripe. It is empty in production and exists only so
+// tests can point the handler at an httptest.Server.
+var paymentsBaseURLOverride string
+
+// handleImportStripe pulls the org's open Stripe invoices and feeds them
+// through the same invoice CSV import path as a manual upload.
+func (s *Server) handleImportStripe(w http.ResponseWriter, r *http.Request) {
+	p, repo, _, ok := s.orgForWrite(w, r)
+	if !ok {
+		return
+	}
+	eng, ok := s.engineOr503(w)
+	if !ok {
+		return
+	}
+	ext, ok := s.requireExt(w, repo)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	orgID := types.ID(r.PathValue("org"))
+
+	key, err := ext.GetSetting(ctx, "stripe_secret_key")
+	if err != nil {
+		if !isNotFound(err) {
+			s.fail(w, err)
+			return
+		}
+		key = ""
+	}
+	key = strings.TrimSpace(key)
+	if key == "" {
+		writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
+		return
+	}
+
+	var opts []payments.Option
+	if paymentsBaseURLOverride != "" {
+		opts = append(opts, payments.WithBaseURL(paymentsBaseURLOverride))
+	}
+	client, err := payments.New(key, opts...)
+	if err != nil {
+		switch {
+		case errors.Is(err, payments.ErrNotConfigured):
+			writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
+		case errors.Is(err, payments.ErrNotImplemented):
+			writeError(w, http.StatusNotImplemented, "not_implemented", "payments are not implemented")
+		default:
+			s.fail(w, err)
+		}
+		return
+	}
+	invoices, err := client.ListOpenInvoices(ctx)
+	if err != nil {
+		switch {
+		case errors.Is(err, payments.ErrNotConfigured):
+			writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
+		case errors.Is(err, payments.ErrNotImplemented):
+			writeError(w, http.StatusNotImplemented, "not_implemented", "payments are not implemented")
+		default:
+			s.fail(w, err)
+		}
+		return
+	}
+
+	var buf bytes.Buffer
+	cw := csv.NewWriter(&buf)
+	_ = cw.Write([]string{"number", "debtor_name", "debtor_email", "amount", "due_date", "issue_date", "description"})
+	var skipped []string
+	for _, inv := range invoices {
+		number := strings.TrimSpace(inv.Number)
+		if number == "" {
+			skipped = append(skipped, fmt.Sprintf("stripe invoice %s: skipped (missing number)", inv.ID))
+			continue
+		}
+		if inv.AmountCents <= 0 {
+			skipped = append(skipped, fmt.Sprintf("stripe invoice %s (%s): skipped (amount_due <= 0)", inv.ID, number))
+			continue
+		}
+		issueDate := ""
+		if !inv.CreatedAt.IsZero() {
+			issueDate = inv.CreatedAt.UTC().Format("2006-01-02")
+		}
+		_ = cw.Write([]string{
+			number,
+			inv.CustomerName,
+			inv.CustomerEmail,
+			fmt.Sprintf("c:%d", inv.AmountCents),
+			inv.DueDate,
+			issueDate,
+			"Stripe invoice " + number,
+		})
+	}
+	cw.Flush()
+	if err := cw.Error(); err != nil {
+		s.fail(w, err)
+		return
+	}
+
+	rep, err := eng.ImportInvoicesCSV(withOrgID(ctx, orgID), strings.NewReader(buf.String()), humanActor(p))
+	if err != nil {
+		s.fail(w, err)
+		return
+	}
+	if len(skipped) > 0 {
+		rep.Errors = append(rep.Errors, skipped...)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"report": rep, "invoices": len(invoices)})
 }

@@ -196,6 +196,8 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/orgs/{org}/settings", s.handleGetSettings)
 	m.HandleFunc("PUT /api/orgs/{org}/settings", s.handlePutSettings)
 	m.HandleFunc("POST /api/orgs/{org}/import/invoices", s.handleImportInvoices)
+	m.HandleFunc("POST /api/orgs/{org}/import/payments", s.handleImportPayments)
+	m.HandleFunc("POST /api/orgs/{org}/import/stripe", s.handleImportStripe)
 	m.HandleFunc("POST /api/orgs/{org}/engine/tick", s.handleEngineTick)
 	m.HandleFunc("GET /api/orgs/{org}/approvals", s.handleListApprovals)
 	m.HandleFunc("POST /api/orgs/{org}/approvals/{id}/decide", s.handleDecideApproval)
