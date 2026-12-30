@@ -149,7 +149,7 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 	}
 	s.authLimiter = newRateLimiter(5, time.Minute, s.now)
 	s.routes()
-	return s.mux, nil
+	return s.withAccessLog(s.mux), nil
 }
 
 func (s *Server) nowTime() time.Time { return s.now().UTC() }
