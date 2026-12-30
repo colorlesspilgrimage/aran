@@ -19,6 +19,10 @@ consumer_mode:
   third_party_contact: false
   identity_confirmation_required: true
 
+# State-specific rules (limitation periods, small-claims limits, interest rates)
+# are intentionally left empty. Those values are legal facts: each must be
+# sourced from primary authority and counsel-reviewed before it is added here.
+# Do not fill them in from memory or from another pack.
 states: {}
 
 escalation_ladder:
@@ -40,4 +44,21 @@ disclosures:
   - automated_assistant
   - opt_out_line
 
-banned_phrases: []
+# Starter content-firewall list for prompts and message drafts. Extend per
+# counsel review; matching is case-insensitive substring matching downstream.
+banned_phrases:
+  - arrest
+  - police
+  - criminal
+  - jail
+  - prison
+  - we will sue
+  - sue you
+  - lawsuit has been filed
+  - this is a law firm
+  - attorney at law
+  - garnish
+  - credit bureau
+  - report you to
+  - process server
+  - ruin your credit

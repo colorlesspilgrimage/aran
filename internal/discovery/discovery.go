@@ -3,11 +3,8 @@ package discovery
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"net/http"
 )
-
-var ErrNotImplemented = errors.New("discovery: not implemented")
 
 // Query is what we know about the debtor before a lookup.
 type Query struct {
@@ -72,5 +69,5 @@ type Config struct {
 
 // NewTreg returns a Provider backed by the Treg HTTP API.
 func NewTreg(cfg Config) (Provider, error) {
-	return nil, ErrNotImplemented
+	return newTreg(cfg)
 }
