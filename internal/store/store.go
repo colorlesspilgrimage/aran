@@ -56,6 +56,12 @@ func (o *Org) Migrate(ctx context.Context) error { return ErrNotImplemented }
 
 var _ ControlRepo = (*Control)(nil)
 var _ OrgRepo = (*Org)(nil)
+var _ Opener = (*Control)(nil)
+
+// OpenOrgRepo returns the org's repo as the interface (see Opener).
+func (c *Control) OpenOrgRepo(ctx context.Context, orgID types.ID) (OrgRepo, error) {
+	return nil, ErrNotImplemented
+}
 
 // --- ControlRepo stubs (implemented in the store workstream) ---
 

@@ -34,6 +34,11 @@ type ControlRepo interface {
 	APITokenByHash(ctx context.Context, tokenHash string) (types.APIToken, error)
 }
 
+// Opener opens an org-scoped repo. Implemented by *Control; tests fake it.
+type Opener interface {
+	OpenOrgRepo(ctx context.Context, orgID types.ID) (OrgRepo, error)
+}
+
 // OrgRepo is one creditor's database. Implemented by *Org.
 type OrgRepo interface {
 	CreateDebtor(ctx context.Context, d types.Debtor) (types.Debtor, error)
