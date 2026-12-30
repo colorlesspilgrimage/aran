@@ -1,5 +1,6 @@
 import { useState } from 'react';
-import { api, errorMessage } from '../api';
+import type { FormEvent } from 'react';
+import { ApiError, api, errorMessage } from '../api';
 import type { Approval } from '../api';
 import { approvalStateLabel, approvalTone, formatDate, formatLabel } from '../format';
 import Badge from './Badge';
@@ -41,6 +42,18 @@ function approvalWhy(kind: string): string {
   }
 }
 
+function notifyErrorMessage(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.code === 'mail_unavailable') {
+      return 'Mail is not available. Connect a mailbox in Settings to email approval links.';
+    }
+    if (err.code === 'approval_links_unavailable') {
+      return 'Approval links are not available. Check the reply domain in Settings.';
+    }
+  }
+  return errorMessage(err);
+}
+
 export default function ApprovalsPanel({
   orgId,
   approvals,
@@ -51,6 +64,12 @@ export default function ApprovalsPanel({
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});
+
+  const [emailOpenId, setEmailOpenId] = useState<string | null>(null);
+  const [emailById, setEmailById] = useState<Record<string, string>>({});
+  const [emailBusyId, setEmailBusyId] = useState<string | null>(null);
+  const [emailErrors, setEmailErrors] = useState<Record<string, string>>({});
+  const [emailStatuses, setEmailStatuses] = useState<Record<string, string>>({});
 
   const ordered = [...approvals].sort((a, b) => (a.created_at < b.created_at ? -1 : a.created_at > b.created_at ? 1 : 0));
 
@@ -67,6 +86,38 @@ export default function ApprovalsPanel({
       setError(errorMessage(err));
     } finally {
       setBusyId(null);
+    }
+  }
+
+  async function handleSendEmail(e: FormEvent, approval: Approval) {
+    e.preventDefault();
+    const id = approval.id;
+    const trimmed = (emailById[id] ?? '').trim();
+    if (!trimmed) {
+      setEmailErrors((prev) => ({ ...prev, [id]: 'Enter an email address.' }));
+      document.getElementById(`approval-email-${id}`)?.focus();
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmed)) {
+      setEmailErrors((prev) => ({ ...prev, [id]: 'Enter a valid email address.' }));
+      document.getElementById(`approval-email-${id}`)?.focus();
+      return;
+    }
+    setEmailBusyId(id);
+    setEmailErrors((prev) => ({ ...prev, [id]: '' }));
+    setEmailStatuses((prev) => ({ ...prev, [id]: '' }));
+    try {
+      const res = await api.notifyApproval(orgId, id, trimmed);
+      setEmailStatuses((prev) => ({
+        ...prev,
+        [id]: `Approval link sent to ${res.to || trimmed}.`,
+      }));
+      setEmailOpenId(null);
+      setEmailById((prev) => ({ ...prev, [id]: '' }));
+    } catch (err) {
+      setEmailErrors((prev) => ({ ...prev, [id]: notifyErrorMessage(err) }));
+    } finally {
+      setEmailBusyId(null);
     }
   }
 
@@ -133,7 +184,7 @@ export default function ApprovalsPanel({
                         type="button"
                         className="btn btn-secondary"
                         onClick={() => decide(a, 'approved')}
-                        disabled={busyId !== null}
+                        disabled={busyId !== null || emailBusyId !== null}
                       >
                         {busyId === a.id ? 'Saving…' : 'Approve'}
                       </button>
@@ -141,11 +192,86 @@ export default function ApprovalsPanel({
                         type="button"
                         className="btn btn-quiet"
                         onClick={() => decide(a, 'refused')}
-                        disabled={busyId !== null}
+                        disabled={busyId !== null || emailBusyId !== null}
                       >
                         Refuse
                       </button>
+                      <button
+                        type="button"
+                        className="btn btn-quiet"
+                        aria-expanded={emailOpenId === a.id}
+                        onClick={() => {
+                          setEmailOpenId((prev) => (prev === a.id ? null : a.id));
+                          setEmailErrors((prev) => ({ ...prev, [a.id]: '' }));
+                          setEmailStatuses((prev) => ({ ...prev, [a.id]: '' }));
+                        }}
+                        disabled={busyId !== null || emailBusyId !== null}
+                      >
+                        Email approval link
+                      </button>
                     </div>
+                    {emailOpenId === a.id && (
+                      <form
+                        className="approval-email-form"
+                        onSubmit={(e) => handleSendEmail(e, a)}
+                        noValidate
+                      >
+                        <div className="field">
+                          <label htmlFor={`approval-email-${a.id}`}>Email address</label>
+                          <input
+                            id={`approval-email-${a.id}`}
+                            type="email"
+                            autoComplete="email"
+                            value={emailById[a.id] ?? ''}
+                            onChange={(e) => {
+                              setEmailById((prev) => ({ ...prev, [a.id]: e.target.value }));
+                              if (emailErrors[a.id]) {
+                                setEmailErrors((prev) => ({ ...prev, [a.id]: '' }));
+                              }
+                            }}
+                            disabled={emailBusyId !== null}
+                            aria-invalid={emailErrors[a.id] ? true : undefined}
+                            aria-describedby={
+                              emailErrors[a.id] ? `approval-email-${a.id}-error` : undefined
+                            }
+                          />
+                          {emailErrors[a.id] && (
+                            <p
+                              className="field-error"
+                              id={`approval-email-${a.id}-error`}
+                              role="alert"
+                            >
+                              {emailErrors[a.id]}
+                            </p>
+                          )}
+                        </div>
+                        <div className="inline-actions">
+                          <button
+                            type="submit"
+                            className="btn btn-secondary btn-small"
+                            disabled={emailBusyId !== null}
+                          >
+                            {emailBusyId === a.id ? 'Sending…' : 'Send approval link'}
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-quiet btn-small"
+                            onClick={() => {
+                              setEmailOpenId(null);
+                              setEmailErrors((prev) => ({ ...prev, [a.id]: '' }));
+                            }}
+                            disabled={emailBusyId !== null}
+                          >
+                            Cancel
+                          </button>
+                        </div>
+                      </form>
+                    )}
+                    {emailStatuses[a.id] && (
+                      <p className="form-status" role="status">
+                        {emailStatuses[a.id]}
+                      </p>
+                    )}
                   </>
                 )}
               </li>

@@ -293,11 +293,7 @@ describe('Settings surfaces', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Discovery' }));
     const panel = screen.getByRole('tabpanel');
 
-    expect(await within(panel).findByText('old@acme.test')).toBeInTheDocument();
-    const dncTable = within(panel).getByRole('table');
-    expect(within(dncTable).getByText('Opted out')).toBeInTheDocument();
-
-    fireEvent.change(within(panel).getByLabelText('Token'), {
+    fireEvent.change(await within(panel).findByLabelText('Token'), {
       target: { value: 'treg-token-xyz' },
     });
     fireEvent.click(within(panel).getByRole('button', { name: 'Save discovery' }));
@@ -314,13 +310,20 @@ describe('Settings surfaces', () => {
     expect(document.body.textContent).not.toContain('treg-token-xyz');
     expect(screen.queryByDisplayValue('treg-token-xyz')).not.toBeInTheDocument();
 
-    fireEvent.change(within(panel).getByLabelText('Value'), {
+    fireEvent.click(screen.getByRole('tab', { name: 'Do not contact' }));
+    const dncPanel = screen.getByRole('tabpanel');
+
+    expect(await within(dncPanel).findByText('old@acme.test')).toBeInTheDocument();
+    const dncTable = within(dncPanel).getByRole('table');
+    expect(within(dncTable).getByText('Opted out')).toBeInTheDocument();
+
+    fireEvent.change(within(dncPanel).getByLabelText('Value'), {
       target: { value: 'blocked@acme.test' },
     });
-    fireEvent.change(within(panel).getByLabelText('Reason'), {
+    fireEvent.change(within(dncPanel).getByLabelText('Reason'), {
       target: { value: 'complaint' },
     });
-    fireEvent.click(within(panel).getByRole('button', { name: 'Add entry' }));
+    fireEvent.click(within(dncPanel).getByRole('button', { name: 'Add entry' }));
 
     await waitFor(() =>
       expect(
@@ -336,7 +339,7 @@ describe('Settings surfaces', () => {
       reason: 'complaint',
     });
     expect(await screen.findByText('Do-not-contact entry added.')).toBeInTheDocument();
-    const updatedTable = within(panel).getByRole('table');
+    const updatedTable = within(dncPanel).getByRole('table');
     expect(within(updatedTable).getByText('blocked@acme.test')).toBeInTheDocument();
     expect(within(updatedTable).getByText('Complaint')).toBeInTheDocument();
   });

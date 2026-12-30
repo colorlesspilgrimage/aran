@@ -7,12 +7,13 @@ import Badge from '../components/Badge';
 import ProvidersSection from '../components/ProvidersSection';
 import MailboxSection from '../components/MailboxSection';
 import DiscoverySection from '../components/DiscoverySection';
+import DncSection from '../components/DncSection';
 
 interface SettingsPageProps {
   orgId: string;
 }
 
-type TabId = 'org' | 'playbook' | 'automation' | 'providers' | 'mailbox' | 'discovery';
+type TabId = 'org' | 'playbook' | 'automation' | 'providers' | 'mailbox' | 'discovery' | 'dnc';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'org', label: 'Organization' },
@@ -21,6 +22,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: 'providers', label: 'AI providers' },
   { id: 'mailbox', label: 'Mailbox' },
   { id: 'discovery', label: 'Discovery' },
+  { id: 'dnc', label: 'Do not contact' },
 ];
 
 const TONES = ['firm', 'neutral', 'friendly'];
@@ -162,6 +164,15 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
   const [pbError, setPbError] = useState<string | null>(null);
   const [pbStatus, setPbStatus] = useState<string | null>(null);
 
+  const [stripeKey, setStripeKey] = useState('');
+  const [stripeWebhook, setStripeWebhook] = useState('');
+  const [stripeBusy, setStripeBusy] = useState(false);
+  const [stripeError, setStripeError] = useState<string | null>(null);
+  const [stripeStatus, setStripeStatus] = useState<string | null>(null);
+
+  const stripeKeyConfigured = Boolean((settings.stripe_secret_key ?? '').trim());
+  const stripeWebhookConfigured = Boolean((settings.stripe_webhook_secret ?? '').trim());
+
   function applyOrgSettings(next: Settings) {
     setSettings(next);
     setOrgName(next.org_name ?? '');
@@ -299,6 +310,33 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
       setPbError(errorMessage(err));
     } finally {
       setPbBusy(false);
+    }
+  }
+
+  async function handleSaveStripe(e: FormEvent) {
+    e.preventDefault();
+    const key = stripeKey.trim();
+    const webhook = stripeWebhook.trim();
+    if (!key && !webhook) {
+      setStripeError('Enter a Stripe secret key or webhook secret to save.');
+      return;
+    }
+    setStripeBusy(true);
+    setStripeError(null);
+    setStripeStatus(null);
+    try {
+      const payload: Settings = { ...settings };
+      if (key) payload.stripe_secret_key = key;
+      if (webhook) payload.stripe_webhook_secret = webhook;
+      const res = await api.saveSettings(orgId, payload);
+      setSettings({ ...payload, ...(res.settings ?? {}) });
+      setStripeKey('');
+      setStripeWebhook('');
+      setStripeStatus('Stripe settings saved.');
+    } catch (err) {
+      setStripeError(errorMessage(err));
+    } finally {
+      setStripeBusy(false);
     }
   }
 
@@ -943,6 +981,81 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
                   </button>
                 </div>
               </form>
+
+              <form
+                className="panel panel-pad settings-form settings-panel-gap"
+                onSubmit={handleSaveStripe}
+                noValidate
+              >
+                <h2 className="panel-title" id="stripe-heading">
+                  Payments (Stripe)
+                </h2>
+                <p className="hint panel-hint">
+                  Used to create payment links for debtors. Saved values are stored encrypted and
+                  never shown again.
+                </p>
+                {stripeError && (
+                  <div className="alert" role="alert">
+                    <p>{stripeError}</p>
+                  </div>
+                )}
+                {stripeStatus && (
+                  <p className="form-status" role="status">
+                    {stripeStatus}
+                  </p>
+                )}
+                <div className="field">
+                  <div className="field-head">
+                    <label htmlFor="stripe-secret-key">Stripe secret key</label>
+                    <Badge tone={stripeKeyConfigured ? 'good' : 'neutral'}>
+                      {stripeKeyConfigured ? 'Configured' : 'Not configured'}
+                    </Badge>
+                  </div>
+                  <input
+                    id="stripe-secret-key"
+                    type="password"
+                    name="stripe_secret_key"
+                    autoComplete="off"
+                    value={stripeKey}
+                    onChange={(e) => setStripeKey(e.target.value)}
+                    disabled={stripeBusy}
+                    aria-describedby="stripe-secret-key-hint"
+                  />
+                  <p className="hint" id="stripe-secret-key-hint">
+                    {stripeKeyConfigured
+                      ? 'A key is saved. Leave blank to keep it, or enter a new key to replace it.'
+                      : 'Stored encrypted. The key is never shown again after saving.'}
+                  </p>
+                </div>
+                <div className="field">
+                  <div className="field-head">
+                    <label htmlFor="stripe-webhook-secret">Stripe webhook secret</label>
+                    <Badge tone={stripeWebhookConfigured ? 'good' : 'neutral'}>
+                      {stripeWebhookConfigured ? 'Configured' : 'Not configured'}
+                    </Badge>
+                  </div>
+                  <input
+                    id="stripe-webhook-secret"
+                    type="password"
+                    name="stripe_webhook_secret"
+                    autoComplete="off"
+                    value={stripeWebhook}
+                    onChange={(e) => setStripeWebhook(e.target.value)}
+                    disabled={stripeBusy}
+                    aria-describedby="stripe-webhook-secret-hint"
+                  />
+                  <p className="hint" id="stripe-webhook-secret-hint">
+                    {stripeWebhookConfigured
+                      ? 'A webhook secret is saved. Leave blank to keep it, or enter a new secret to replace it.'
+                      : 'Used to verify payment events from Stripe. Never shown again after saving.'}
+                  </p>
+                </div>
+                <div className="form-actions">
+                  <button type="submit" className="btn btn-primary" disabled={stripeBusy}>
+                    {stripeBusy ? 'Saving…' : 'Save Stripe settings'}
+                  </button>
+                </div>
+              </form>
             </div>
           )}
 
@@ -961,6 +1074,12 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
           {tab === 'discovery' && (
             <div role="tabpanel" id="panel-discovery" aria-labelledby="tab-discovery">
               <DiscoverySection orgId={orgId} />
+            </div>
+          )}
+
+          {tab === 'dnc' && (
+            <div role="tabpanel" id="panel-dnc" aria-labelledby="tab-dnc">
+              <DncSection orgId={orgId} />
             </div>
           )}
         </div>

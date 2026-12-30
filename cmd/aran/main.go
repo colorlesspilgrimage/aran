@@ -2,12 +2,15 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"os/signal"
@@ -58,7 +61,7 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: aran <serve|worker|migrate|admin> [flags]")
-	fmt.Fprintln(os.Stderr, "  serve   [ -addr ADDR ] [ -control PATH ] [ -orgs DIR ] [ -master-key-file PATH ] [ -dev ] [ -public-url URL ] [ -worker ]")
+	fmt.Fprintln(os.Stderr, "  serve   [ -addr ADDR ] [ -control PATH ] [ -orgs DIR ] [ -master-key-file PATH ] [ -dev ] [ -public-url URL ] [ -base-url URL ] [ -worker ] [ -worker-interval DURATION ]")
 	fmt.Fprintln(os.Stderr, "  worker  [ -control PATH ] [ -master-key-file PATH ] [ -interval DURATION ]")
 	fmt.Fprintln(os.Stderr, "  migrate [ -control PATH ] [ -orgs DIR ] [ -master-key-file PATH ]")
 	fmt.Fprintln(os.Stderr, "  admin   create-user | create-org | list-orgs | tick | master-key [flags]")
@@ -66,15 +69,19 @@ func usage() {
 
 // --- master key handling ---
 
-// loadOrCreateSealer resolves the master key from -master-key-file, then
+// loadOrCreateMasterKey resolves the master key from -master-key-file, then
 // ARAN_MASTER_KEY, and otherwise loads or generates <control dir>/master.key
 // with 0600 permissions. It never logs the key material.
-func loadOrCreateSealer(controlPath, keyFile string) (*secrets.Sealer, error) {
+func loadOrCreateMasterKey(controlPath, keyFile string) ([]byte, error) {
 	if strings.TrimSpace(keyFile) != "" {
-		return secrets.FromFile(keyFile)
+		b, err := os.ReadFile(keyFile)
+		if err != nil {
+			return nil, err
+		}
+		return secrets.ParseKey(string(b))
 	}
 	if strings.TrimSpace(os.Getenv("ARAN_MASTER_KEY")) != "" {
-		return secrets.FromEnv()
+		return secrets.ParseKey(os.Getenv("ARAN_MASTER_KEY"))
 	}
 	dir := filepath.Dir(controlPath)
 	if dir == "" {
@@ -82,7 +89,11 @@ func loadOrCreateSealer(controlPath, keyFile string) (*secrets.Sealer, error) {
 	}
 	path := filepath.Join(dir, "master.key")
 	if _, err := os.Stat(path); err == nil {
-		return secrets.FromFile(path)
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return nil, err
+		}
+		return secrets.ParseKey(string(b))
 	} else if !os.IsNotExist(err) {
 		return nil, err
 	}
@@ -96,7 +107,11 @@ func loadOrCreateSealer(controlPath, keyFile string) (*secrets.Sealer, error) {
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 	if err != nil {
 		if errors.Is(err, os.ErrExist) {
-			return secrets.FromFile(path)
+			b, rerr := os.ReadFile(path)
+			if rerr != nil {
+				return nil, rerr
+			}
+			return secrets.ParseKey(string(b))
 		}
 		return nil, err
 	}
@@ -108,7 +123,130 @@ func loadOrCreateSealer(controlPath, keyFile string) (*secrets.Sealer, error) {
 		return nil, err
 	}
 	fmt.Fprintf(os.Stderr, "aran: generated master key at %s\n", path)
+	return key, nil
+}
+
+// loadOrCreateSealer wraps loadOrCreateMasterKey in a Sealer.
+func loadOrCreateSealer(controlPath, keyFile string) (*secrets.Sealer, error) {
+	key, err := loadOrCreateMasterKey(controlPath, keyFile)
+	if err != nil {
+		return nil, err
+	}
 	return secrets.New(key)
+}
+
+// deriveApprovalSecret derives the approval-link HMAC key from the master key.
+func deriveApprovalSecret(masterKey []byte) []byte {
+	h := sha256.New()
+	h.Write(masterKey)
+	h.Write([]byte("approval-links"))
+	return h.Sum(nil)
+}
+
+// --- logging ---
+
+func newLogger() *slog.Logger {
+	level := slog.LevelInfo
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("ARAN_LOG_LEVEL"))) {
+	case "debug":
+		level = slog.LevelDebug
+	case "warn", "warning":
+		level = slog.LevelWarn
+	case "error":
+		level = slog.LevelError
+	}
+	return slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level}))
+}
+
+// slogLineWriter turns plain lines written by legacy server helpers into
+// structured JSON log records.
+type slogLineWriter struct{ logger *slog.Logger }
+
+func (w slogLineWriter) Write(p []byte) (int, error) {
+	for _, line := range strings.Split(strings.TrimRight(string(p), "\n"), "\n") {
+		line = strings.TrimSpace(line)
+		if line != "" {
+			w.logger.Info(line)
+		}
+	}
+	return len(p), nil
+}
+
+// orgMailSender resolves the org's configured mailbox per send. The server
+// attaches the org id to the send context, so one Transport works for all orgs.
+type orgMailSender struct {
+	ctrl   *store.Control
+	sealer *secrets.Sealer
+	dev    bool
+	logger *slog.Logger
+	fake   *mail.FakeMail
+}
+
+func (s *orgMailSender) Name() string { return "org" }
+
+func (s *orgMailSender) Send(ctx context.Context, m mail.Outbound) (mail.Sent, error) {
+	orgID, ok := server.OrgIDFromContext(ctx)
+	if !ok || orgID == "" {
+		return mail.Sent{}, errors.New("aran: mail send without org context")
+	}
+	ce, ok := store.ControlExtOf(s.ctrl)
+	if !ok {
+		return mail.Sent{}, errors.New("aran: mail configuration unavailable")
+	}
+	mc, err := ce.GetMailConfig(ctx, orgID)
+	if err != nil {
+		// In dev mode an org without a mailbox still "sends" to an in-memory
+		// fake so the approval-email and notification flows can be exercised
+		// locally. The message is logged so the links are reachable.
+		if s.dev && errors.Is(err, store.ErrNotFound) {
+			if s.fake == nil {
+				s.fake = mail.NewFakeMail()
+			}
+			if s.logger != nil {
+				s.logger.Info("dev mail", "to", m.To, "subject", m.Subject, "body", m.Body)
+			}
+			return s.fake.Send(ctx, m)
+		}
+		return mail.Sent{}, fmt.Errorf("aran: org mail config: %w", err)
+	}
+	var secret []byte
+	if len(mc.Secret) > 0 {
+		if s.sealer == nil {
+			return mail.Sent{}, errors.New("aran: sealer unavailable for mail secret")
+		}
+		pt, err := s.sealer.Open(string(orgID), mc.Secret)
+		if err != nil {
+			return mail.Sent{}, fmt.Errorf("aran: open mail secret: %w", err)
+		}
+		secret = pt
+	}
+	mcfg := mail.Config{Kind: mc.Kind, Address: mc.Address}
+	if len(secret) > 0 {
+		mcfg.Secret = json.RawMessage(secret)
+	}
+	tr, err := mail.NewTransport(mcfg)
+	if err != nil {
+		return mail.Sent{}, err
+	}
+	return tr.Send(ctx, m)
+}
+
+func defaultBaseURL(addr string) string {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		addr = strings.TrimSpace(addr)
+		if strings.HasPrefix(addr, ":") {
+			return "http://127.0.0.1" + addr
+		}
+		if addr == "" {
+			return "http://127.0.0.1:8080"
+		}
+		return "http://" + addr
+	}
+	if host == "" || host == "0.0.0.0" || host == "::" {
+		host = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(host, port)
 }
 
 // --- org repo / service wiring ---
@@ -564,6 +702,7 @@ func (m *multiEngine) LimitationDeadline(inv types.Invoice, debtor types.Debtor)
 // --- commands ---
 
 func runServe(args []string) error {
+	logger := newLogger()
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:8080", "listen address")
 	control := fs.String("control", "control.sqlite", "control database path")
@@ -571,10 +710,21 @@ func runServe(args []string) error {
 	masterKeyFile := fs.String("master-key-file", "", "path to master key file (or ARAN_MASTER_KEY)")
 	dev := fs.Bool("dev", false, "development mode (log login codes, no Secure cookies)")
 	publicURL := fs.String("public-url", "", "external base URL")
+	baseURL := fs.String("base-url", "", "public origin used in emailed links (default http://127.0.0.1:<port>)")
 	worker := fs.Bool("worker", false, "run the engine tick loop in a background goroutine")
-	interval := fs.Duration("interval", 30*time.Second, "worker tick interval")
+	interval := fs.Duration("interval", 30*time.Second, "deprecated alias for -worker-interval")
+	workerInterval := fs.Duration("worker-interval", 30*time.Second, "worker tick interval")
 	if err := fs.Parse(args); err != nil {
 		return err
+	}
+	setFlags := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { setFlags[f.Name] = true })
+	tickInterval := *workerInterval
+	if setFlags["interval"] && !setFlags["worker-interval"] {
+		tickInterval = *interval
+	}
+	if tickInterval <= 0 {
+		tickInterval = 30 * time.Second
 	}
 	ctx := context.Background()
 	engCtrl, err := store.OpenControl(ctx, *control)
@@ -582,7 +732,11 @@ func runServe(args []string) error {
 		return err
 	}
 	defer engCtrl.Close()
-	sealer, err := loadOrCreateSealer(*control, *masterKeyFile)
+	masterKey, err := loadOrCreateMasterKey(*control, *masterKeyFile)
+	if err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
+	sealer, err := secrets.New(masterKey)
 	if err != nil {
 		return fmt.Errorf("master key: %w", err)
 	}
@@ -593,16 +747,29 @@ func runServe(args []string) error {
 		controlDir: filepath.Dir(*control),
 		packDir:    findPackDir(),
 	}
+	pubBase := strings.TrimSpace(*baseURL)
+	if pubBase == "" {
+		if pub := strings.TrimSpace(*publicURL); pub != "" {
+			pubBase = pub
+		} else {
+			pubBase = defaultBaseURL(*addr)
+		}
+	}
 	cfg := server.Config{
-		ControlPath: *control,
-		OrgsDir:     *orgs,
-		DevMode:     *dev,
-		PublicURL:   *publicURL,
-		Engine:      me,
-		Agent:       me,
-		Docgen:      me,
-		Sealer:      sealer,
-		OutDir:      me.outDir(),
+		ControlPath:    *control,
+		OrgsDir:        *orgs,
+		DevMode:        *dev,
+		PublicURL:      *publicURL,
+		Engine:         me,
+		Agent:          me,
+		Docgen:         me,
+		Sealer:         sealer,
+		OutDir:         me.outDir(),
+		ApprovalSecret: deriveApprovalSecret(masterKey),
+		BaseURL:        pubBase,
+		Mail:           &orgMailSender{ctrl: engCtrl, sealer: sealer, dev: *dev, logger: logger},
+		Logger:         logger,
+		LogWriter:      slogLineWriter{logger: logger},
 	}
 	if ce, ok := store.ControlExtOf(engCtrl); ok {
 		cfg.ControlExt = ce
@@ -612,14 +779,14 @@ func runServe(args []string) error {
 		return err
 	}
 	if *worker {
-		go runWorkerLoop(ctx, engCtrl, me, *interval, os.Stdout)
+		go runWorkerLoop(ctx, engCtrl, me, tickInterval, logger)
 	}
 	srv := &http.Server{
 		Addr:              *addr,
 		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
-	fmt.Printf("aran listening on %s\n", *addr)
+	logger.Info("aran listening", "addr", *addr, "base_url", pubBase)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -627,6 +794,7 @@ func runServe(args []string) error {
 }
 
 func runWorker(args []string) error {
+	logger := newLogger()
 	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
 	control := fs.String("control", "control.sqlite", "control database path")
 	masterKeyFile := fs.String("master-key-file", "", "path to master key file (or ARAN_MASTER_KEY)")
@@ -652,35 +820,47 @@ func runWorker(args []string) error {
 		controlDir: filepath.Dir(*control),
 		packDir:    findPackDir(),
 	}
-	fmt.Printf("aran worker started (interval %s)\n", *interval)
-	runWorkerLoop(ctx, ctrl, me, *interval, os.Stdout)
+	logger.Info("aran worker started", "interval", interval.String())
+	runWorkerLoop(ctx, ctrl, me, *interval, logger)
 	return nil
 }
 
-func runWorkerLoop(ctx context.Context, lister orgLister, me *multiEngine, interval time.Duration, logw io.Writer) {
+func runWorkerLoop(ctx context.Context, lister orgLister, me *multiEngine, interval time.Duration, logger *slog.Logger) {
 	if interval <= 0 {
 		interval = 30 * time.Second
+	}
+	if logger == nil {
+		logger = newLogger()
 	}
 	tickOnce := func() {
 		orgs, err := lister.ListOrgs(ctx)
 		if err != nil {
-			fmt.Fprintf(logw, "aran worker: list orgs: %v\n", err)
+			logger.Error("worker list orgs failed", "error", err)
 			return
 		}
 		for _, o := range orgs {
 			eng, cleanup, err := me.openEngine(ctx, o.ID)
 			if err != nil {
-				fmt.Fprintf(logw, "aran worker: open org %s: %v\n", o.ID, err)
+				logger.Error("worker open org failed", "org", o.ID, "error", err)
 				continue
 			}
 			rep, err := eng.Tick(ctx)
 			cleanup()
 			if err != nil {
-				fmt.Fprintf(logw, "aran worker: tick org %s: %v\n", o.ID, err)
+				logger.Error("worker tick org failed", "org", o.ID, "error", err)
 				continue
 			}
-			fmt.Fprintf(logw, "aran worker: tick org %s: jobs=%d overdue=%d reminders=%d escalated=%d sent=%d inbound=%d payments=%d errors=%d\n",
-				o.ID, rep.Jobs, rep.Overdue, rep.Reminders, rep.Escalated, rep.Sent, rep.Inbound, rep.Payments, len(rep.Errors))
+			logger.Info("worker ticked org",
+				"org", o.ID,
+				"jobs", rep.Jobs,
+				"overdue", rep.Overdue,
+				"reminders", rep.Reminders,
+				"escalated", rep.Escalated,
+				"sent", rep.Sent,
+				"inbound", rep.Inbound,
+				"payments", rep.Payments,
+				"errors", len(rep.Errors),
+			)
 		}
 	}
 	tickOnce()

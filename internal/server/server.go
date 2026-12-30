@@ -11,12 +11,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 
 	"github.com/colorlesspilgrimage/aran/internal/domain"
+	"github.com/colorlesspilgrimage/aran/internal/mail"
 	"github.com/colorlesspilgrimage/aran/internal/providers"
 	"github.com/colorlesspilgrimage/aran/internal/secrets"
 	"github.com/colorlesspilgrimage/aran/internal/store"
@@ -64,6 +66,17 @@ type Config struct {
 	// ProviderFactory builds a gateway for the provider test endpoint;
 	// nil defaults to providers.New.
 	ProviderFactory func(providers.Config) (providers.Gateway, error)
+
+	// P5 product surfaces.
+	// ApprovalSecret is the HMAC key used to sign approval action links. Empty
+	// disables signed links with 503 code "approval_links_unavailable".
+	ApprovalSecret []byte
+	// BaseURL is the public origin used in emailed approval links.
+	BaseURL string
+	// Mail sends approval notification email. Nil returns 503 "mail_unavailable".
+	Mail mail.Transport
+	// Logger, when non-nil, receives structured log records (e.g. dev OTP codes).
+	Logger *slog.Logger
 }
 
 type Server struct {
@@ -81,6 +94,8 @@ type Server struct {
 	ctrlExt         store.ControlExt
 	outDir          string
 	providerFactory func(providers.Config) (providers.Gateway, error)
+	logger          *slog.Logger
+	authLimiter     *rateLimiter
 }
 
 // New builds the HTTP handler: /api routes, /ui static bundle, and session auth.
@@ -116,6 +131,7 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 		ctrlExt:         cfg.ControlExt,
 		outDir:          cfg.OutDir,
 		providerFactory: cfg.ProviderFactory,
+		logger:          cfg.Logger,
 	}
 	if s.logw == nil {
 		s.logw = os.Stderr
@@ -131,6 +147,7 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 	if s.providerFactory == nil {
 		s.providerFactory = providers.New
 	}
+	s.authLimiter = newRateLimiter(5, time.Minute, s.now)
 	s.routes()
 	return s.mux, nil
 }
@@ -140,7 +157,10 @@ func (s *Server) nowTime() time.Time { return s.now().UTC() }
 func (s *Server) routes() {
 	m := s.mux
 
-	m.HandleFunc("POST /api/auth/request-code", s.handleRequestCode)
+	// Unauthenticated health check, wired before any auth routes.
+	m.HandleFunc("GET /api/health", s.handleHealth)
+
+	m.HandleFunc("POST /api/auth/request-code", s.rateLimitAuth(s.handleRequestCode))
 	m.HandleFunc("POST /api/auth/verify", s.handleVerify)
 	m.HandleFunc("POST /api/auth/logout", s.handleLogout)
 
@@ -212,6 +232,19 @@ func (s *Server) routes() {
 	m.HandleFunc("PUT /api/orgs/{org}/discovery", s.handlePutDiscovery)
 	m.HandleFunc("GET /api/orgs/{org}/dnc", s.handleListDNC)
 	m.HandleFunc("POST /api/orgs/{org}/dnc", s.handleCreateDNC)
+
+	// P5 product surface.
+	m.HandleFunc("GET /api/orgs/{org}/reports/summary", s.handleReportSummary)
+	m.HandleFunc("GET /api/orgs/{org}/export/cases.csv", s.handleExportCasesCSV)
+	m.HandleFunc("GET /api/orgs/{org}/export/invoices.csv", s.handleExportInvoicesCSV)
+	m.HandleFunc("GET /api/orgs/{org}/export/payments.csv", s.handleExportPaymentsCSV)
+	m.HandleFunc("GET /api/orgs/{org}/export.zip", s.handleExportZip)
+
+	m.HandleFunc("POST /api/orgs/{org}/approvals/{id}/notify", s.handleNotifyApproval)
+	m.HandleFunc("GET /api/approvals/act", s.handleApprovalAct)
+
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/payment-link", s.handleCreatePaymentLink)
+	m.HandleFunc("POST /api/webhooks/stripe/{org}", s.handleStripeWebhook)
 
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "route not found")

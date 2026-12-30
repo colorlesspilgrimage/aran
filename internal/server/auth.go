@@ -27,18 +27,28 @@ func (s *Server) handleRequestCode(w http.ResponseWriter, r *http.Request) {
 		if err == nil {
 			expires := s.nowTime().Add(loginCodeTTL)
 			if err := s.ctrl.CreateLoginCode(r.Context(), email, hashToken(code), expires); err != nil {
-				if s.cfg.DevMode {
-					fmt.Fprintf(s.logw, "aran dev: login code for %s: %s\n", email, code)
-				}
+				s.logDevLoginCode(email, code)
 				s.fail(w, err)
 				return
 			}
-			if s.cfg.DevMode {
-				fmt.Fprintf(s.logw, "aran dev: login code for %s: %s\n", email, code)
-			}
+			s.logDevLoginCode(email, code)
 		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// logDevLoginCode records the dev OTP. The plain-text form is kept for tests
+// and simple terminals; when a structured logger is configured it is emitted
+// as JSON with the code under the "code" key.
+func (s *Server) logDevLoginCode(email, code string) {
+	if !s.cfg.DevMode {
+		return
+	}
+	if s.logger != nil {
+		s.logger.Info("dev login code", "email", email, "code", code)
+		return
+	}
+	fmt.Fprintf(s.logw, "aran dev: login code for %s: %s\n", email, code)
 }
 
 type verifyRequest struct {

@@ -107,6 +107,14 @@ export function todayDate(): string {
   return `${now.getFullYear()}-${month}-${day}`;
 }
 
+export function dateDaysAgo(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() - days);
+  const month = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${month}-${day}`;
+}
+
 export function directionLabel(direction: string): string {
   switch (direction) {
     case 'inbound':

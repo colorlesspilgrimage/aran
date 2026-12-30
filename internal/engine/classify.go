@@ -51,7 +51,7 @@ func ClassifyIntent(subject, body string) (string, map[string]any, float64) {
 		return "legal_mention", fields, 0.85
 	case hasAny("fuck", "fucking", "shut up", "idiot", "stupid", "scam", "fraud", "harassment", "harassing", "piss off", "go to hell", "asshole", "never pay you", "we will never pay"):
 		return "hostile", fields, 0.82
-	case hasAny("dispute", "disputing", "incorrect", "wrong amount", "overcharged", "never received", "did not receive", "didn't receive", "not received", "do not owe", "don't owe", "dont owe", "not owe", "error on the invoice", "i disagree", "already paid"):
+	case hasAny("dispute", "disputing", "incorrect", "wrong amount", "overcharged", "never delivered", "not delivered", "didn't deliver", "wasn't delivered", "never arrived", "did not arrive", "not arrived", "never received", "did not receive", "didn't receive", "not received", "do not owe", "don't owe", "dont owe", "not owe", "error on the invoice", "i disagree", "already paid"):
 		return "dispute", fields, 0.78
 	case hasAny("promise to pay", "i will pay", "i'll pay", "ill pay", "will pay", "going to pay", "gonna pay", "can pay", "will send payment", "i will send", "i'll send", "send payment", "make payment", "pay by", "pay on", "pay you"):
 		parseMessageAmountDate(text, fields)
