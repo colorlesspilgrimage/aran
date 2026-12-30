@@ -52,21 +52,28 @@ type fakeControl struct {
 	tokens       map[string]types.APIToken
 	repos        map[types.ID]*fakeOrg
 	orgRepos     map[types.ID]store.OrgRepo
+
+	providerConfigs map[types.ID]map[string]store.ProviderConfig
+	mailConfigs     map[types.ID]store.MailConfig
+	tregConfigs     map[types.ID]store.TregConfig
 }
 
 func newFakeControl() *fakeControl {
 	return &fakeControl{
-		now:          func() time.Time { return time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC) },
-		users:        map[types.ID]types.User{},
-		usersByEmail: map[string]types.ID{},
-		orgs:         map[types.ID]types.Org{},
-		memberships:  map[string]types.Role{},
-		sessions:     map[string]sessionRec{},
-		codes:        map[string]codeRec{},
-		invites:      map[types.ID]types.Invite{},
-		inviteTokens: map[string]types.ID{},
-		tokens:       map[string]types.APIToken{},
-		repos:        map[types.ID]*fakeOrg{},
+		now:             func() time.Time { return time.Date(2026, 12, 30, 12, 0, 0, 0, time.UTC) },
+		users:           map[types.ID]types.User{},
+		usersByEmail:    map[string]types.ID{},
+		orgs:            map[types.ID]types.Org{},
+		memberships:     map[string]types.Role{},
+		sessions:        map[string]sessionRec{},
+		codes:           map[string]codeRec{},
+		invites:         map[types.ID]types.Invite{},
+		inviteTokens:    map[string]types.ID{},
+		tokens:          map[string]types.APIToken{},
+		repos:           map[types.ID]*fakeOrg{},
+		providerConfigs: map[types.ID]map[string]store.ProviderConfig{},
+		mailConfigs:     map[types.ID]store.MailConfig{},
+		tregConfigs:     map[types.ID]store.TregConfig{},
 	}
 }
 

@@ -41,10 +41,18 @@ type fakeOrgExt struct {
 	playbook *types.Playbook
 	settings map[string]string
 
-	ptps        []types.PTP
-	settlements []types.Settlement
-	disputes    []types.Dispute
-	legalDocs   []types.LegalDoc
+	ptps         []types.PTP
+	mandates     map[types.ID]types.Mandate
+	mandateSeq   []types.ID
+	settlements  []types.Settlement
+	installments []types.Installment
+	disputes     []types.Dispute
+	legalDocs    []types.LegalDoc
+	bundles      []types.EvidenceBundle
+
+	agentRuns  []types.AgentRun
+	llmCalls   []types.LLMCall
+	dncEntries []types.DNCEntry
 
 	audit []audit.Event
 }
@@ -56,6 +64,7 @@ func newFakeOrgExt() *fakeOrgExt {
 		outboxByKey: map[string]types.OutboxItem{},
 		payments:    map[types.ID]types.Payment{},
 		approvals:   map[types.ID]types.Approval{},
+		mandates:    map[types.ID]types.Mandate{},
 		settings:    map[string]string{},
 	}
 }
@@ -371,13 +380,49 @@ func (o *fakeOrgExt) CreateMandate(ctx context.Context, m types.Mandate) (types.
 	if m.ID == "" {
 		m.ID = types.NewID("man")
 	}
+	if m.Version == 0 {
+		maxV := 0
+		for _, existing := range o.mandates {
+			if existing.CaseID == m.CaseID && existing.Version > maxV {
+				maxV = existing.Version
+			}
+		}
+		m.Version = maxV + 1
+	}
+	o.mandates[m.ID] = m
+	o.mandateSeq = append(o.mandateSeq, m.ID)
 	return m, nil
 }
 func (o *fakeOrgExt) CurrentMandate(ctx context.Context, caseID types.ID, now time.Time) (types.Mandate, error) {
-	return types.Mandate{}, errFakeNotFound
+	var best types.Mandate
+	found := false
+	for _, id := range o.mandateSeq {
+		m := o.mandates[id]
+		if m.CaseID != caseID {
+			continue
+		}
+		if m.ExpiresAt != nil && !m.ExpiresAt.After(now) {
+			continue
+		}
+		if !found || m.Version > best.Version {
+			best = m
+			found = true
+		}
+	}
+	if !found {
+		return types.Mandate{}, errFakeNotFound
+	}
+	return best, nil
 }
 func (o *fakeOrgExt) ListMandates(ctx context.Context, caseID types.ID) ([]types.Mandate, error) {
-	return []types.Mandate{}, nil
+	out := []types.Mandate{}
+	for _, id := range o.mandateSeq {
+		m := o.mandates[id]
+		if m.CaseID == caseID {
+			out = append(out, m)
+		}
+	}
+	return out, nil
 }
 
 // ptps
@@ -461,10 +506,20 @@ func (o *fakeOrgExt) CreateInstallment(ctx context.Context, i types.Installment)
 	if i.ID == "" {
 		i.ID = types.NewID("inst")
 	}
+	if i.State == "" {
+		i.State = "due"
+	}
+	o.installments = append(o.installments, i)
 	return i, nil
 }
 func (o *fakeOrgExt) ListInstallments(ctx context.Context, settlementID types.ID) ([]types.Installment, error) {
-	return []types.Installment{}, nil
+	out := []types.Installment{}
+	for _, i := range o.installments {
+		if i.SettlementID == settlementID {
+			out = append(out, i)
+		}
+	}
+	return out, nil
 }
 func (o *fakeOrgExt) UpdateInstallmentState(ctx context.Context, id types.ID, state string, paymentID types.ID) error {
 	return nil
@@ -545,10 +600,17 @@ func (o *fakeOrgExt) CreateBundle(ctx context.Context, b types.EvidenceBundle) (
 	if b.ID == "" {
 		b.ID = types.NewID("bun")
 	}
+	o.bundles = append(o.bundles, b)
 	return b, nil
 }
 func (o *fakeOrgExt) ListBundles(ctx context.Context, caseID types.ID) ([]types.EvidenceBundle, error) {
-	return []types.EvidenceBundle{}, nil
+	out := []types.EvidenceBundle{}
+	for _, b := range o.bundles {
+		if b.CaseID == caseID {
+			out = append(out, b)
+		}
+	}
+	return out, nil
 }
 func (o *fakeOrgExt) CreateInvoiceEvidence(ctx context.Context, e types.InvoiceEvidence) (types.InvoiceEvidence, error) {
 	if e.ID == "" {
@@ -575,22 +637,53 @@ func (o *fakeOrgExt) CreateAgentRun(ctx context.Context, r types.AgentRun) (type
 	if r.ID == "" {
 		r.ID = types.NewID("run")
 	}
+	o.agentRuns = append(o.agentRuns, r)
 	return r, nil
 }
 func (o *fakeOrgExt) FinishAgentRun(ctx context.Context, id types.ID, outcome string, modelCalls int, costMicro int64, errMsg string, at time.Time) error {
-	return nil
+	for i := range o.agentRuns {
+		if o.agentRuns[i].ID == id {
+			o.agentRuns[i].Outcome = outcome
+			o.agentRuns[i].ModelCalls = modelCalls
+			o.agentRuns[i].CostMicro = costMicro
+			o.agentRuns[i].Error = errMsg
+			t := at.UTC()
+			o.agentRuns[i].FinishedAt = &t
+			return nil
+		}
+	}
+	return errFakeNotFound
 }
 func (o *fakeOrgExt) ListAgentRuns(ctx context.Context, caseID types.ID, limit int) ([]types.AgentRun, error) {
-	return []types.AgentRun{}, nil
+	out := []types.AgentRun{}
+	for _, r := range o.agentRuns {
+		if r.CaseID == caseID {
+			out = append(out, r)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
 }
 func (o *fakeOrgExt) RecordLLMCall(ctx context.Context, c types.LLMCall) (types.LLMCall, error) {
 	if c.ID == "" {
 		c.ID = types.NewID("llm")
 	}
+	o.llmCalls = append(o.llmCalls, c)
 	return c, nil
 }
 func (o *fakeOrgExt) ListLLMCalls(ctx context.Context, caseID types.ID, limit int) ([]types.LLMCall, error) {
-	return []types.LLMCall{}, nil
+	out := []types.LLMCall{}
+	for _, c := range o.llmCalls {
+		if c.CaseID == caseID {
+			out = append(out, c)
+			if limit > 0 && len(out) >= limit {
+				break
+			}
+		}
+	}
+	return out, nil
 }
 func (o *fakeOrgExt) RecordLookupCall(ctx context.Context, c types.LookupCall) (types.LookupCall, error) {
 	if c.ID == "" {
@@ -619,13 +712,31 @@ func (o *fakeOrgExt) AddDNC(ctx context.Context, e types.DNCEntry) (types.DNCEnt
 	if e.ID == "" {
 		e.ID = types.NewID("dnc")
 	}
+	o.dncEntries = append(o.dncEntries, e)
 	return e, nil
 }
 func (o *fakeOrgExt) IsDNC(ctx context.Context, scope, valueNorm string) (bool, error) {
+	for _, e := range o.dncEntries {
+		if e.Scope == scope && e.ValueNorm == valueNorm {
+			return true, nil
+		}
+	}
 	return false, nil
 }
 func (o *fakeOrgExt) ListDNC(ctx context.Context, limit, offset int) ([]types.DNCEntry, error) {
-	return []types.DNCEntry{}, nil
+	out := []types.DNCEntry{}
+	if offset < 0 {
+		offset = 0
+	}
+	if offset >= len(o.dncEntries) {
+		return out, nil
+	}
+	rest := o.dncEntries[offset:]
+	if limit > 0 && len(rest) > limit {
+		rest = rest[:limit]
+	}
+	out = append(out, rest...)
+	return out, nil
 }
 func (o *fakeOrgExt) RecordFirewallBlock(ctx context.Context, b types.FirewallBlock) error {
 	return nil
