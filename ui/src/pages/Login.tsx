@@ -82,7 +82,7 @@ export default function Login({ onLoggedIn }: LoginProps) {
                 We&apos;ll email you a one-time code. No password needed.
               </p>
               <p className="auth-form-sub auth-signup-note">
-                New to aran? Enter your email above to create an account and your first
+                New to aran? Enter your email below to create an account and your first
                 organisation.
               </p>
             </>

@@ -15,6 +15,12 @@ const sampleCases = [
     state: 'past_due',
     invoice_id: 'inv_1',
     debtor_id: 'deb_1',
+    invoice_number: 'INV-1001',
+    debtor_name: 'Acme Ltd',
+    amount_cents: 125000,
+    outstanding_cents: 125000,
+    currency: 'USD',
+    due_date: '2026-12-15',
     rung: 1,
     autonomy: 'approve_sensitive',
     next_action_at: '2026-12-31T15:00:00Z',
@@ -25,6 +31,12 @@ const sampleCases = [
     state: 'open',
     invoice_id: 'inv_2',
     debtor_id: 'deb_2',
+    invoice_number: 'INV-1002',
+    debtor_name: 'Globex',
+    amount_cents: 48000,
+    outstanding_cents: 48000,
+    currency: 'USD',
+    due_date: '2027-01-10',
     rung: 0,
     autonomy: 'draft_only',
     next_action_at: null,
@@ -51,10 +63,10 @@ describe('CaseList', () => {
 
     expect(screen.getByText('Loading cases…')).toBeInTheDocument();
 
-    const first = await screen.findByRole('button', { name: 'cas_1' });
-    expect(screen.getByRole('button', { name: 'cas_2' })).toBeInTheDocument();
-    expect(screen.getByText('inv_2')).toBeInTheDocument();
-    expect(screen.getByText('deb_1')).toBeInTheDocument();
+    const first = await screen.findByRole('button', { name: 'INV-1001' });
+    expect(screen.getByRole('button', { name: 'INV-1002' })).toBeInTheDocument();
+    expect(screen.getByText('Globex')).toBeInTheDocument();
+    expect(screen.getByText('Acme Ltd')).toBeInTheDocument();
     const table = screen.getByRole('table');
     expect(within(table).getByText('past due')).toBeInTheDocument();
     expect(within(table).getByText('approve sensitive')).toBeInTheDocument();

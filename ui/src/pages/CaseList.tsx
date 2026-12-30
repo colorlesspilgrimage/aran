@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { CASE_STATES, api, errorMessage } from '../api';
 import type { CaseRow } from '../api';
-import { formatDate, formatLabel } from '../format';
+import { formatDate, formatLabel, formatMoney } from '../format';
 import StateBadge from '../components/StateBadge';
 
 interface CaseListProps {
@@ -139,10 +139,11 @@ export default function CaseList({ orgId, onOpenCase, onNewInvoice }: CaseListPr
             <table className="table">
               <thead>
                 <tr>
-                  <th>Case</th>
-                  <th>State</th>
                   <th>Invoice</th>
+                  <th>State</th>
                   <th>Debtor</th>
+                  <th className="num">Balance</th>
+                  <th>Due</th>
                   <th className="num">Rung</th>
                   <th>Autonomy</th>
                   <th>Next action due</th>
@@ -153,15 +154,22 @@ export default function CaseList({ orgId, onOpenCase, onNewInvoice }: CaseListPr
                   <tr key={c.id}>
                     <td>
                       <button type="button" className="link-btn mono" onClick={() => onOpenCase(c.id)}>
-                        {c.id}
+                        {c.invoice_number || c.invoice_id}
                       </button>
                       <span className="cell-sub">Opened {formatDate(c.opened_at)}</span>
                     </td>
                     <td>
                       <StateBadge state={c.state} />
                     </td>
-                    <td className="mono">{c.invoice_id}</td>
-                    <td className="mono">{c.debtor_id}</td>
+                    <td>
+                      {c.debtor_name || <span className="mono">{c.debtor_id}</span>}
+                    </td>
+                    <td className="num">
+                      {typeof c.outstanding_cents === 'number'
+                        ? formatMoney(c.outstanding_cents, c.currency || 'USD')
+                        : '—'}
+                    </td>
+                    <td>{c.due_date ? formatDate(c.due_date) : '—'}</td>
                     <td className="num">{c.rung}</td>
                     <td>{formatLabel(c.autonomy)}</td>
                     <td>

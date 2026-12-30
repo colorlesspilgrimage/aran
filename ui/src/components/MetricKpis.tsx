@@ -2,7 +2,9 @@ import type { AgingBucket, Metrics } from '../api';
 import { formatMoney, formatPct } from '../format';
 
 function bucketRange(bucket: AgingBucket): string {
-  if (bucket.max_days <= 0) return 'Not yet due';
+  if (bucket.max_days <= 0) {
+    return bucket.min_days <= 0 ? 'Not yet due' : `${bucket.min_days}+ days`;
+  }
   if (bucket.max_days >= 999) return `${bucket.min_days}+ days`;
   return `${bucket.min_days}–${bucket.max_days} days`;
 }

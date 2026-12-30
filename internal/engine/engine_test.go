@@ -606,6 +606,12 @@ func TestLadderSendsReminderOnceAndIncrementsRung(t *testing.T) {
 	if !strings.Contains(sent[0].Body, "$100.00") {
 		t.Errorf("Body missing amount: %q", sent[0].Body)
 	}
+	if strings.Contains(sent[0].Body, "Acme Supplies\nAcme Supplies") {
+		t.Errorf("Body repeats the creditor name as its own address line: %q", sent[0].Body)
+	}
+	if strings.Contains(sent[0].Body, "\n\n\n") {
+		t.Errorf("Body has a run of blank lines: %q", sent[0].Body)
+	}
 	if !strings.Contains(sent[0].Body, "automated assistant") {
 		t.Errorf("Body missing automated-assistant disclosure: %q", sent[0].Body)
 	}

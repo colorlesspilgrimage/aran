@@ -245,9 +245,6 @@ func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Cas
 		creditorName = "Accounts Receivable"
 	}
 	creditorAddr := strings.TrimSpace(e.cfg.CreditorAddress)
-	if creditorAddr == "" {
-		creditorAddr = creditorName
-	}
 	debtorName := strings.TrimSpace(debtor.Name)
 	if debtorName == "" {
 		debtorName = strings.TrimSpace(debtor.LegalName)
@@ -269,10 +266,19 @@ func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Cas
 		"today":              string(types.DateOf(now)),
 		"disclaimer":         "This message is not legal advice.",
 	}
+	if creditorAddr == "" {
+		// An org with no address on file must not get a blank placeholder
+		// line, and the renderer refuses empty slots — drop the line instead.
+		tmpl = strings.ReplaceAll(tmpl, "\n{{creditor.address}}", "")
+	}
 	body, err := legal.RenderString(tmpl, slots)
 	if err != nil {
 		return fmt.Errorf("render template %s: %w", resolvedID, err)
 	}
+	for strings.Contains(body, "\n\n\n") {
+		body = strings.ReplaceAll(body, "\n\n\n", "\n\n")
+	}
+	body = strings.TrimRight(body, "\n") + "\n"
 
 	inReplyTo := ""
 	if msgs, lerr := e.cfg.Repo.ListMessages(ctx, c.ID, 100); lerr == nil {
