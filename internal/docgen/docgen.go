@@ -18,6 +18,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colorlesspilgrimage/aran/packs"
+
 	"github.com/colorlesspilgrimage/aran/internal/audit"
 	"github.com/colorlesspilgrimage/aran/internal/legal"
 	"github.com/colorlesspilgrimage/aran/internal/store"
@@ -88,6 +90,13 @@ func (g *Generator) Generate(ctx context.Context, caseID types.ID, kind string, 
 
 	tmplPath := filepath.Join(g.cfg.PackDir, "templates", kind+".md")
 	raw, err := os.ReadFile(tmplPath)
+	if err != nil {
+		// Fall back to the pack templates embedded in the binary so a deployed
+		// aran does not need a packs/ directory beside it.
+		if emb, eerr := packs.Read(filepath.Base(g.cfg.PackDir), "templates/"+kind+".md"); eerr == nil {
+			raw, err = emb, nil
+		}
+	}
 	if err != nil {
 		return types.LegalDoc{}, fmt.Errorf("docgen: read template %s: %w", tmplPath, err)
 	}

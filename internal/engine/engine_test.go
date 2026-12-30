@@ -1003,6 +1003,61 @@ func TestImportInvoicesCSV(t *testing.T) {
 	}
 }
 
+func TestImportSeedsEmailAndAddressContacts(t *testing.T) {
+	now := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
+	e, f, _ := newTestEngine(t, now, playbook.Default(nil))
+
+	csvData := "number,debtor_name,debtor_email,debtor_address,debtor_state,amount,due_date\n" +
+		"INV-9,Northwind Traders,ap@northwind.test,\"500 Congress Ave, Austin, TX 78701\",TX,100.00,2026-02-01\n"
+	rep, err := e.ImportInvoicesCSV(context.Background(), strings.NewReader(csvData), "human:usr_1")
+	if err != nil {
+		t.Fatalf("ImportInvoicesCSV: %v", err)
+	}
+	if rep.Created != 1 {
+		t.Fatalf("Created = %d, errors = %v", rep.Created, rep.Errors)
+	}
+	var debtorID types.ID
+	for _, d := range f.debtors {
+		debtorID = d.ID
+	}
+	var kinds []types.ContactKind
+	for _, c := range f.contacts[debtorID] {
+		kinds = append(kinds, c.Kind)
+		if c.Kind == types.ContactAddress && c.Value != "500 Congress Ave, Austin, TX 78701" {
+			t.Errorf("address contact = %q, want the address without a duplicated state", c.Value)
+		}
+	}
+	hasEmail, hasAddr := false, false
+	for _, k := range kinds {
+		if k == types.ContactEmail {
+			hasEmail = true
+		}
+		if k == types.ContactAddress {
+			hasAddr = true
+		}
+	}
+	if !hasEmail || !hasAddr {
+		t.Fatalf("contact kinds = %v, want email and address", kinds)
+	}
+
+	// A state-only row still seeds an address contact carrying the state.
+	csv2 := "number,debtor_name,debtor_state,amount,due_date\nINV-10,Solo State Co,CA,50.00,2026-02-01\n"
+	if rep, err := e.ImportInvoicesCSV(context.Background(), strings.NewReader(csv2), "human:usr_1"); err != nil || rep.Created != 1 {
+		t.Fatalf("second import: created=%d err=%v errors=%v", rep.Created, err, rep.Errors)
+	}
+	found := false
+	for _, list := range f.contacts {
+		for _, c := range list {
+			if c.Kind == types.ContactAddress && c.Value == "CA" {
+				found = true
+			}
+		}
+	}
+	if !found {
+		t.Fatal("state-only row did not seed an address contact with CA")
+	}
+}
+
 func TestMetricsPassthrough(t *testing.T) {
 	now := time.Date(2026, 1, 15, 12, 0, 0, 0, time.UTC)
 	e, f, _ := newTestEngine(t, now, playbook.Default(nil))

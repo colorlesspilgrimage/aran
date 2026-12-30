@@ -28,6 +28,7 @@ import (
 	"github.com/colorlesspilgrimage/aran/internal/server"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
+	"github.com/colorlesspilgrimage/aran/packs"
 )
 
 func main() {
@@ -149,6 +150,11 @@ func findPackDir() string {
 func loadUSPack() *legal.Pack {
 	for _, p := range []string{"packs/us/pack.yaml", "../packs/us/pack.yaml", "../../packs/us/pack.yaml"} {
 		if pk, err := legal.LoadFile(p); err == nil {
+			return pk
+		}
+	}
+	if raw, err := packs.Read("us", "pack.yaml"); err == nil {
+		if pk, err := legal.Load(raw); err == nil {
 			return pk
 		}
 	}

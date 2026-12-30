@@ -255,7 +255,14 @@ func TestGenerateUnknownKindErrors(t *testing.T) {
 }
 
 func TestGenerateMissingTemplateErrors(t *testing.T) {
+	// A pack directory that is not one of the bundled packs has no embedded
+	// fallback, so a missing template is a hard error.
 	packDir, pack := shippedPackCopy(t)
+	foreign := filepath.Join(t.TempDir(), "zz")
+	if err := os.Rename(packDir, foreign); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	packDir = foreign
 	if err := os.Remove(filepath.Join(packDir, "templates", "pre_action.md")); err != nil {
 		t.Fatalf("Remove template: %v", err)
 	}
@@ -270,6 +277,22 @@ func TestGenerateMissingTemplateErrors(t *testing.T) {
 	}
 	if len(docs) != 0 {
 		t.Fatalf("missing template recorded a legal doc: %+v", docs)
+	}
+}
+
+func TestGenerateFallsBackToEmbeddedTemplate(t *testing.T) {
+	packDir, pack := shippedPackCopy(t)
+	if err := os.Remove(filepath.Join(packDir, "templates", "pre_action.md")); err != nil {
+		t.Fatalf("Remove template: %v", err)
+	}
+	f := newDocFixture(t)
+	gen := New(Config{Repo: f.repo, Pack: pack, PackDir: packDir, OutDir: t.TempDir(), Now: func() time.Time { return testNow }})
+	doc, err := gen.Generate(f.ctx, f.kase.ID, "pre_action", "", "human:owner")
+	if err != nil {
+		t.Fatalf("Generate with embedded fallback: %v", err)
+	}
+	if doc.ID == "" || doc.SHA256 == "" {
+		t.Fatalf("embedded fallback doc = %+v", doc)
 	}
 }
 

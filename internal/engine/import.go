@@ -130,16 +130,63 @@ func (e *Engine) importInvoicesCSV(ctx context.Context, r io.Reader, actor strin
 			byName[key] = debtor
 		}
 
-		// Seed the debtor's email contact from the CSV so the ladder has
-		// somewhere to send. Existing contacts are left alone.
-		if email := strings.TrimSpace(cell(row, "debtor_email")); email != "" {
+		// Seed the debtor's email and postal contacts from the CSV so the
+		// ladder has somewhere to send and the legal pack can resolve the
+		// debtor's state for limitation deadlines. Existing contacts of the
+		// same kind are left alone.
+		email := strings.TrimSpace(cell(row, "debtor_email"))
+		addr := strings.TrimSpace(cell(row, "debtor_address"))
+		state := strings.ToUpper(strings.TrimSpace(cell(row, "debtor_state")))
+		if email != "" || addr != "" || state != "" {
 			existing, cerr := e.cfg.Repo.ListContacts(ctx, debtor.ID)
-			if cerr == nil && len(existing) == 0 {
+			hasEmail, hasAddr := false, false
+			if cerr == nil {
+				for _, c := range existing {
+					if c.Kind == types.ContactEmail {
+						hasEmail = true
+					}
+					if c.Kind == types.ContactAddress || c.Kind == types.ContactPostal {
+						hasAddr = true
+					}
+				}
+			}
+			if email != "" && !hasEmail {
 				if _, cerr := e.cfg.Repo.CreateContact(ctx, types.DebtorContact{
 					ID:           types.NewID("ct"),
 					DebtorID:     debtor.ID,
 					Kind:         types.ContactEmail,
 					Value:        email,
+					Role:         "billing",
+					Source:       "csv",
+					Verification: types.VerifUnchecked,
+					IsPrimary:    true,
+					CreatedAt:    now,
+				}); cerr != nil {
+					rep.Errors = append(rep.Errors, fmt.Sprintf("row %d: create contact: %v", rowNum, cerr))
+				}
+			}
+			if !hasAddr && (addr != "" || state != "") {
+				val := addr
+				up := strings.ToUpper(strings.TrimSpace(val))
+				hasState := false
+				for _, tok := range strings.FieldsFunc(up, func(r rune) bool { return r == ',' || r == ' ' }) {
+					if tok == state {
+						hasState = true
+						break
+					}
+				}
+				if state != "" && !hasState {
+					if val == "" {
+						val = state
+					} else {
+						val = val + ", " + state
+					}
+				}
+				if _, cerr := e.cfg.Repo.CreateContact(ctx, types.DebtorContact{
+					ID:           types.NewID("ct"),
+					DebtorID:     debtor.ID,
+					Kind:         types.ContactAddress,
+					Value:        val,
 					Role:         "billing",
 					Source:       "csv",
 					Verification: types.VerifUnchecked,
