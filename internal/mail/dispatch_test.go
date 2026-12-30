@@ -54,7 +54,15 @@ func TestNewSourceDispatch(t *testing.T) {
 		t.Fatalf("gmail source = %T (%s)", src, src.Name())
 	}
 
-	for _, kind := range []string{"graph", "smtp", "unknown", ""} {
+	src, err = NewSource(Config{Kind: "smtp", Address: "billing@creditor.com", Secret: secretJSON(`{"host":"smtp.example.com","username":"u","password":"p","imap_host":"imap.example.com"}`)})
+	if err != nil {
+		t.Fatalf("smtp source: %v", err)
+	}
+	if _, ok := src.(*IMAPSource); !ok || src.Name() != "smtp" {
+		t.Fatalf("smtp source = %T (%s)", src, src.Name())
+	}
+
+	for _, kind := range []string{"graph", "unknown", ""} {
 		if _, err := NewSource(Config{Kind: kind}); !errors.Is(err, ErrNotSupported) {
 			t.Errorf("NewSource(%q) err = %v, want ErrNotSupported", kind, err)
 		}
