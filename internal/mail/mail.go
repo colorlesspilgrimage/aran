@@ -71,7 +71,7 @@ func NewTransport(cfg Config) (Transport, error) {
 	case "gmail":
 		return NewGmailTransport(cfg)
 	case "graph":
-		return nil, fmt.Errorf("%w: %q", ErrNotSupported, cfg.Kind)
+		return NewGraphTransport(cfg)
 	default:
 		return nil, fmt.Errorf("%w: unknown kind %q", ErrNotSupported, cfg.Kind)
 	}
@@ -87,7 +87,7 @@ func NewSource(cfg Config) (Source, error) {
 	case "smtp":
 		return NewIMAPSource(cfg)
 	case "graph":
-		return nil, fmt.Errorf("%w: %q", ErrNotSupported, cfg.Kind)
+		return NewGraphSource(cfg)
 	default:
 		return nil, fmt.Errorf("%w: unknown kind %q", ErrNotSupported, cfg.Kind)
 	}

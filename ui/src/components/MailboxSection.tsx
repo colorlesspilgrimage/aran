@@ -9,7 +9,7 @@ interface MailboxSectionProps {
   orgId: string;
 }
 
-const MAIL_KINDS = ['gmail', 'smtp'];
+const MAIL_KINDS = ['gmail', 'graph', 'smtp'];
 
 function metaToText(meta: unknown): string {
   if (meta === undefined || meta === null) return '{}';
