@@ -4,17 +4,23 @@ import { api, errorMessage } from '../api';
 import type { Playbook, Settings } from '../api';
 import { autonomyLabel, toneLabel } from '../format';
 import Badge from '../components/Badge';
+import ProvidersSection from '../components/ProvidersSection';
+import MailboxSection from '../components/MailboxSection';
+import DiscoverySection from '../components/DiscoverySection';
 
 interface SettingsPageProps {
   orgId: string;
 }
 
-type TabId = 'org' | 'playbook' | 'automation';
+type TabId = 'org' | 'playbook' | 'automation' | 'providers' | 'mailbox' | 'discovery';
 
 const TABS: { id: TabId; label: string }[] = [
   { id: 'org', label: 'Organization' },
   { id: 'playbook', label: 'Playbook' },
   { id: 'automation', label: 'Automation' },
+  { id: 'providers', label: 'AI providers' },
+  { id: 'mailbox', label: 'Mailbox' },
+  { id: 'discovery', label: 'Discovery' },
 ];
 
 const TONES = ['firm', 'neutral', 'friendly'];
@@ -937,6 +943,24 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
                   </button>
                 </div>
               </form>
+            </div>
+          )}
+
+          {tab === 'providers' && (
+            <div role="tabpanel" id="panel-providers" aria-labelledby="tab-providers">
+              <ProvidersSection orgId={orgId} />
+            </div>
+          )}
+
+          {tab === 'mailbox' && (
+            <div role="tabpanel" id="panel-mailbox" aria-labelledby="tab-mailbox">
+              <MailboxSection orgId={orgId} />
+            </div>
+          )}
+
+          {tab === 'discovery' && (
+            <div role="tabpanel" id="panel-discovery" aria-labelledby="tab-discovery">
+              <DiscoverySection orgId={orgId} />
             </div>
           )}
         </div>

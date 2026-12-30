@@ -1646,6 +1646,319 @@ textarea {
   color: var(--color-error-fg);
 }
 
+/* Agent, mandate, negotiation, disputes, documents */
+
+.agent-figures {
+  margin: 0 0 var(--space-4);
+}
+
+.agent-figures dd {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.task-list {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.task-details {
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-subtle);
+}
+
+.task-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  cursor: pointer;
+  font-size: var(--text-small);
+  font-weight: var(--weight-semibold);
+}
+
+.task-meta {
+  font-size: var(--text-caption);
+  font-weight: var(--weight-regular);
+  color: var(--color-text-muted);
+}
+
+.task-calls {
+  padding: 0 var(--space-3) var(--space-2);
+}
+
+.task-calls .record-item:first-child {
+  border-top: 1px solid var(--color-line);
+  padding-top: var(--space-2);
+}
+
+.approval-error {
+  color: var(--color-error-fg);
+}
+
+.mandate-summary {
+  margin-bottom: var(--space-4);
+}
+
+.mandate-facts {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin-top: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.check-result {
+  padding: var(--space-4) 0;
+  margin-bottom: var(--space-4);
+  border-top: 1px solid var(--color-line);
+  border-bottom: 1px solid var(--color-line);
+}
+
+.check-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.check-head .sub-heading {
+  margin-top: 0;
+  margin-bottom: 0;
+}
+
+.check-result .notice {
+  margin-top: var(--space-3);
+  margin-bottom: var(--space-3);
+}
+
+.check-facts {
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  margin: var(--space-3) 0;
+}
+
+.check-reasons {
+  margin: 0;
+  padding-left: var(--space-5);
+  display: grid;
+  gap: var(--space-1);
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  max-width: var(--prose-measure);
+}
+
+.instalment-list {
+  display: grid;
+  gap: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.instalment-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.instalment-row .field {
+  margin-bottom: 0;
+}
+
+.instalment-row .btn {
+  margin-top: 22px;
+}
+
+.schedule-block {
+  margin-top: var(--space-3);
+}
+
+.schedule-block .sub-heading {
+  margin-top: 0;
+}
+
+.resolve-form {
+  margin-top: var(--space-3);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+
+.resolve-form .field-row .field {
+  margin-bottom: var(--space-2);
+}
+
+.resolve-form .inline-actions {
+  margin-top: 0;
+}
+
+.limitation-line {
+  margin-bottom: var(--space-3);
+}
+
+.doc-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.doc-kind-field {
+  margin-bottom: 0;
+  flex: 1 1 220px;
+  max-width: 320px;
+}
+
+.doc-link {
+  color: var(--color-accent);
+  font-size: var(--text-small);
+  font-weight: var(--weight-medium);
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.doc-link:hover {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.doc-view {
+  margin-top: var(--space-4);
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--color-line);
+}
+
+.doc-view .panel-head {
+  margin-bottom: var(--space-3);
+}
+
+.doc-view .sub-heading {
+  margin: 0;
+}
+
+.doc-text {
+  margin: 0;
+  padding: var(--space-3) var(--space-4);
+  background: var(--color-surface-subtle);
+  border: 1px solid var(--color-line);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 420px;
+  overflow: auto;
+}
+
+.bundle-result {
+  overflow-wrap: anywhere;
+}
+
+.approval-why {
+  margin-top: var(--space-2);
+  font-size: var(--text-small);
+  color: var(--color-text-secondary);
+  max-width: var(--prose-measure);
+}
+
+.approval-why-label {
+  font-weight: var(--weight-semibold);
+  color: var(--color-text);
+}
+
+.approval-payload {
+  margin-top: var(--space-3);
+}
+
+.payload-list {
+  margin: 0;
+  display: grid;
+  gap: var(--space-2);
+  font-size: var(--text-small);
+}
+
+.payload-row {
+  display: grid;
+  grid-template-columns: minmax(90px, 120px) minmax(0, 1fr);
+  gap: var(--space-3);
+  align-items: start;
+}
+
+.payload-row dt {
+  color: var(--color-text-muted);
+  font-size: var(--text-caption);
+  font-weight: var(--weight-medium);
+  padding-top: 1px;
+}
+
+.payload-row dd {
+  margin: 0;
+  color: var(--color-text);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.payload-body {
+  white-space: pre-wrap;
+  max-width: var(--prose-measure);
+  color: var(--color-text-secondary);
+}
+
+.payload-subject {
+  font-weight: var(--weight-semibold);
+}
+
+.payload-list-plain {
+  margin: 0;
+  padding-left: var(--space-4);
+  display: grid;
+  gap: var(--space-1);
+}
+
+.payload-nested .payload-list {
+  margin-top: var(--space-1);
+}
+
+.approval-note {
+  margin-top: var(--space-3);
+  margin-bottom: var(--space-2);
+}
+
+.approval-note input {
+  min-height: var(--control-height);
+}
+
+.row-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.btn-small {
+  min-height: 32px;
+  padding: var(--space-1) var(--space-3);
+  font-size: var(--text-caption);
+}
+
+.field textarea.code-area {
+  font-family: var(--font-mono);
+  font-size: var(--text-small);
+  line-height: var(--leading-body);
+}
+
+.dnc-form {
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-line);
+}
+
+.dnc-form .sub-heading {
+  margin-top: 0;
+}
+
 /* Responsive */
 
 @media (max-width: 980px) {
@@ -1818,6 +2131,15 @@ textarea {
   .thread-item {
     max-width: 100%;
   }
+
+  .instalment-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .instalment-row .btn {
+    margin-top: 0;
+    justify-self: start;
+  }
 }
 
 @media (max-width: 560px) {
@@ -1833,5 +2155,14 @@ textarea {
   .field-check input[type='checkbox'] {
     width: 22px;
     height: 22px;
+  }
+
+  .doc-kind-field {
+    max-width: none;
+  }
+
+  .payload-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-1);
   }
 }

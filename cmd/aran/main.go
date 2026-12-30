@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -10,16 +11,24 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 	"time"
 
+	"github.com/colorlesspilgrimage/aran/internal/agent"
+	"github.com/colorlesspilgrimage/aran/internal/discovery"
+	"github.com/colorlesspilgrimage/aran/internal/docgen"
 	"github.com/colorlesspilgrimage/aran/internal/engine"
 	"github.com/colorlesspilgrimage/aran/internal/legal"
 	"github.com/colorlesspilgrimage/aran/internal/mail"
+	"github.com/colorlesspilgrimage/aran/internal/prompts"
+	"github.com/colorlesspilgrimage/aran/internal/providers"
+	"github.com/colorlesspilgrimage/aran/internal/secrets"
 	"github.com/colorlesspilgrimage/aran/internal/server"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
+	"github.com/colorlesspilgrimage/aran/packs"
 )
 
 func main() {
@@ -49,11 +58,60 @@ func main() {
 
 func usage() {
 	fmt.Fprintln(os.Stderr, "usage: aran <serve|worker|migrate|admin> [flags]")
-	fmt.Fprintln(os.Stderr, "  serve   [ -addr ADDR ] [ -control PATH ] [ -orgs DIR ] [ -dev ] [ -public-url URL ] [ -worker ]")
-	fmt.Fprintln(os.Stderr, "  worker  [ -control PATH ] [ -interval DURATION ]")
-	fmt.Fprintln(os.Stderr, "  migrate [ -control PATH ] [ -orgs DIR ]")
-	fmt.Fprintln(os.Stderr, "  admin   create-user | create-org | list-orgs | tick [flags]")
+	fmt.Fprintln(os.Stderr, "  serve   [ -addr ADDR ] [ -control PATH ] [ -orgs DIR ] [ -master-key-file PATH ] [ -dev ] [ -public-url URL ] [ -worker ]")
+	fmt.Fprintln(os.Stderr, "  worker  [ -control PATH ] [ -master-key-file PATH ] [ -interval DURATION ]")
+	fmt.Fprintln(os.Stderr, "  migrate [ -control PATH ] [ -orgs DIR ] [ -master-key-file PATH ]")
+	fmt.Fprintln(os.Stderr, "  admin   create-user | create-org | list-orgs | tick | master-key [flags]")
 }
+
+// --- master key handling ---
+
+// loadOrCreateSealer resolves the master key from -master-key-file, then
+// ARAN_MASTER_KEY, and otherwise loads or generates <control dir>/master.key
+// with 0600 permissions. It never logs the key material.
+func loadOrCreateSealer(controlPath, keyFile string) (*secrets.Sealer, error) {
+	if strings.TrimSpace(keyFile) != "" {
+		return secrets.FromFile(keyFile)
+	}
+	if strings.TrimSpace(os.Getenv("ARAN_MASTER_KEY")) != "" {
+		return secrets.FromEnv()
+	}
+	dir := filepath.Dir(controlPath)
+	if dir == "" {
+		dir = "."
+	}
+	path := filepath.Join(dir, "master.key")
+	if _, err := os.Stat(path); err == nil {
+		return secrets.FromFile(path)
+	} else if !os.IsNotExist(err) {
+		return nil, err
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return nil, err
+	}
+	key, err := secrets.GenerateKey()
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return secrets.FromFile(path)
+		}
+		return nil, err
+	}
+	if _, err := f.WriteString(hex.EncodeToString(key) + "\n"); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		return nil, err
+	}
+	fmt.Fprintf(os.Stderr, "aran: generated master key at %s\n", path)
+	return secrets.New(key)
+}
+
+// --- org repo / service wiring ---
 
 // fullOrg combines the core OrgRepo with the extended OrgExt surface. It is
 // built from two embedded interfaces so it compiles even before a store
@@ -63,18 +121,40 @@ type fullOrg struct {
 	store.OrgExt
 }
 
-// multiEngine implements server.Engine for all orgs by opening the org's
-// engine on demand. The org id travels in the request context.
+// multiEngine implements server.Engine, server.Agent and server.Docgen for all
+// orgs by opening the org's services on demand. The org id travels in the
+// request context.
 type multiEngine struct {
-	ctrl *store.Control
-	pack *legal.Pack
+	ctrl       *store.Control
+	pack       *legal.Pack
+	sealer     *secrets.Sealer
+	controlDir string
+	packDir    string
 }
 
-var _ server.Engine = (*multiEngine)(nil)
+var (
+	_ server.Engine = (*multiEngine)(nil)
+	_ server.Agent  = (*multiEngine)(nil)
+	_ server.Docgen = (*multiEngine)(nil)
+)
+
+func findPackDir() string {
+	for _, p := range []string{"packs/us", "../packs/us", "../../packs/us"} {
+		if _, err := os.Stat(filepath.Join(p, "pack.yaml")); err == nil {
+			return p
+		}
+	}
+	return "packs/us"
+}
 
 func loadUSPack() *legal.Pack {
 	for _, p := range []string{"packs/us/pack.yaml", "../packs/us/pack.yaml", "../../packs/us/pack.yaml"} {
 		if pk, err := legal.LoadFile(p); err == nil {
+			return pk
+		}
+	}
+	if raw, err := packs.Read("us", "pack.yaml"); err == nil {
+		if pk, err := legal.Load(raw); err == nil {
 			return pk
 		}
 	}
@@ -91,7 +171,264 @@ func loadUSPack() *legal.Pack {
 	}
 }
 
-func (m *multiEngine) openEngine(ctx context.Context, orgID types.ID) (*engine.Engine, func(), error) {
+func (m *multiEngine) controlExt() store.ControlExt {
+	if m == nil || m.ctrl == nil {
+		return nil
+	}
+	e, _ := store.ControlExtOf(m.ctrl)
+	return e
+}
+
+func (m *multiEngine) outDir() string {
+	if m.controlDir == "" {
+		return "out"
+	}
+	return filepath.Join(m.controlDir, "out")
+}
+
+func (m *multiEngine) packDirOr() string {
+	if strings.TrimSpace(m.packDir) != "" {
+		return m.packDir
+	}
+	return findPackDir()
+}
+
+func (m *multiEngine) orgNameFromControl(ctx context.Context, orgID types.ID) string {
+	if m.ctrl == nil {
+		return string(orgID)
+	}
+	orgs, err := m.ctrl.ListOrgs(ctx)
+	if err != nil {
+		return string(orgID)
+	}
+	for _, o := range orgs {
+		if o.ID == orgID && strings.TrimSpace(o.Name) != "" {
+			return o.Name
+		}
+	}
+	return string(orgID)
+}
+
+func isNotFoundErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, store.ErrNotFound) {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "not found") || strings.Contains(msg, "no such")
+}
+
+func gatewayConfig(c store.ProviderConfig, secret []byte) providers.Config {
+	pc := providers.Config{Kind: c.Kind, BaseURL: c.BaseURL, Model: c.Model}
+	if len(secret) > 0 {
+		if c.Kind == providers.KindCodexOAuth || c.Kind == providers.KindClaudeOAuth {
+			pc.AccessToken = string(secret)
+		} else {
+			pc.APIKey = string(secret)
+		}
+	}
+	return pc
+}
+
+type agentEngineAdapter struct{ rt *agent.Runtime }
+
+func (a agentEngineAdapter) Run(ctx context.Context, caseID types.ID, trigger string) error {
+	res, err := a.rt.Run(ctx, caseID, agent.Trigger(trigger))
+	if err != nil {
+		return err
+	}
+	if res.Outcome == "error" {
+		if strings.TrimSpace(res.Detail) != "" {
+			return errors.New(res.Detail)
+		}
+		return errors.New("agent run failed")
+	}
+	return nil
+}
+
+type discoveryAdapter struct{ r *discovery.Runner }
+
+func (a discoveryAdapter) Discover(ctx context.Context, caseID types.ID) error {
+	_, err := a.r.Discover(ctx, caseID)
+	return err
+}
+
+func (m *multiEngine) openServices(ctx context.Context, orgID types.ID) (*engine.Engine, *agent.Runtime, *docgen.Generator, func(), error) {
+	org, err := m.ctrl.OpenOrg(ctx, orgID)
+	if err != nil {
+		return nil, nil, nil, nil, err
+	}
+	cleanup := func() { _ = org.Close() }
+	repo := &fullOrg{OrgRepo: org}
+	if ext, ok := store.AsExt(org); ok {
+		repo.OrgExt = ext
+	}
+	setting := func(key string) string {
+		if repo.OrgExt == nil {
+			return ""
+		}
+		v, err := repo.GetSetting(ctx, key)
+		if err != nil {
+			return ""
+		}
+		return strings.TrimSpace(v)
+	}
+	orgName := setting("org_name")
+	if orgName == "" {
+		orgName = m.orgNameFromControl(ctx, orgID)
+	}
+	fromAddress := setting("org_address")
+	if fromAddress == "" {
+		fromAddress = "billing@aran.local"
+	}
+	replyDomain := setting("reply_domain")
+	if replyDomain == "" {
+		replyDomain = "aran.local"
+	}
+
+	ce := m.controlExt()
+
+	var transport mail.Transport
+	var source mail.Source
+	if ce != nil {
+		mc, err := ce.GetMailConfig(ctx, orgID)
+		if err == nil {
+			var secret []byte
+			if len(mc.Secret) > 0 && m.sealer != nil {
+				pt, err := m.sealer.Open(string(orgID), mc.Secret)
+				if err != nil {
+					cleanup()
+					return nil, nil, nil, nil, fmt.Errorf("open mail secret: %w", err)
+				}
+				secret = pt
+			}
+			mcfg := mail.Config{Kind: mc.Kind, Address: mc.Address}
+			if len(secret) > 0 {
+				mcfg.Secret = json.RawMessage(secret)
+			}
+			t, err := mail.NewTransport(mcfg)
+			if err != nil {
+				cleanup()
+				return nil, nil, nil, nil, fmt.Errorf("mail transport: %w", err)
+			}
+			transport = t
+			if s, err := mail.NewSource(mcfg); err == nil {
+				source = s
+			}
+		} else if !isNotFoundErr(err) {
+			cleanup()
+			return nil, nil, nil, nil, fmt.Errorf("mail config: %w", err)
+		}
+	}
+	if transport == nil {
+		fake := mail.NewFakeMail()
+		transport = fake
+		source = fake
+	}
+
+	var gw providers.Gateway
+	if ce != nil {
+		if list, err := ce.ListProviderConfigs(ctx, orgID); err == nil {
+			for _, c := range list {
+				if !c.Enabled {
+					continue
+				}
+				var secret []byte
+				if len(c.Secret) > 0 && m.sealer != nil {
+					pt, err := m.sealer.Open(string(orgID), c.Secret)
+					if err != nil {
+						continue
+					}
+					secret = pt
+				}
+				g, err := providers.New(gatewayConfig(c, secret))
+				if err != nil {
+					continue
+				}
+				gw = g
+				break
+			}
+		}
+	}
+
+	pr, _ := prompts.Load()
+
+	var discRunner *discovery.Runner
+	if ce != nil {
+		if tc, err := ce.GetTregConfig(ctx, orgID); err == nil {
+			token := ""
+			if len(tc.Secret) > 0 && m.sealer != nil {
+				if pt, err := m.sealer.Open(string(orgID), tc.Secret); err == nil {
+					token = string(pt)
+				}
+			}
+			dcfg := discovery.Config{Token: token}
+			if tc.Mode == "end_user" {
+				dcfg.EndUser = token
+			}
+			if prov, err := discovery.NewTreg(dcfg); err == nil {
+				discRunner = discovery.NewRunner(discovery.RunnerConfig{
+					Repo:     repo,
+					Provider: prov,
+					Now:      time.Now,
+				})
+			}
+		}
+	}
+
+	outDir := m.outDir()
+	var agentDisc agent.DiscoveryRunner
+	if discRunner != nil {
+		agentDisc = discoveryAdapter{r: discRunner}
+	}
+	rt, err := agent.New(agent.Config{
+		Repo:        repo,
+		Gateway:     gw,
+		Pack:        m.pack,
+		Prompts:     pr,
+		Mail:        transport,
+		Discovery:   agentDisc,
+		Now:         time.Now,
+		OrgName:     orgName,
+		FromAddress: fromAddress,
+		ReplyDomain: replyDomain,
+		OutDir:      outDir,
+	})
+	if err != nil {
+		cleanup()
+		return nil, nil, nil, nil, err
+	}
+
+	engCfg := engine.Config{
+		Repo:         repo,
+		Mail:         transport,
+		Inbound:      source,
+		Pack:         m.pack,
+		Now:          time.Now,
+		FromAddress:  fromAddress,
+		ReplyDomain:  replyDomain,
+		OrgName:      orgName,
+		DailySendCap: 25,
+		Agent:        agentEngineAdapter{rt: rt},
+		OutDir:       outDir,
+	}
+	if discRunner != nil {
+		engCfg.Discovery = discoveryAdapter{r: discRunner}
+	}
+	eng := engine.New(engCfg)
+	gen := docgen.New(docgen.Config{
+		Repo:    repo,
+		Pack:    m.pack,
+		PackDir: m.packDirOr(),
+		OutDir:  outDir,
+		Now:     time.Now,
+	})
+	return eng, rt, gen, cleanup, nil
+}
+
+func (m *multiEngine) openGenerator(ctx context.Context, orgID types.ID) (*docgen.Generator, func(), error) {
 	org, err := m.ctrl.OpenOrg(ctx, orgID)
 	if err != nil {
 		return nil, nil, err
@@ -101,18 +438,21 @@ func (m *multiEngine) openEngine(ctx context.Context, orgID types.ID) (*engine.E
 	if ext, ok := store.AsExt(org); ok {
 		repo.OrgExt = ext
 	}
-	fake := mail.NewFakeMail()
-	eng := engine.New(engine.Config{
-		Repo:         repo,
-		Mail:         fake,
-		Inbound:      fake,
-		Pack:         m.pack,
-		Now:          time.Now,
-		FromAddress:  "billing@aran.local",
-		ReplyDomain:  "aran.local",
-		OrgName:      string(orgID),
-		DailySendCap: 25,
+	gen := docgen.New(docgen.Config{
+		Repo:    repo,
+		Pack:    m.pack,
+		PackDir: m.packDirOr(),
+		OutDir:  m.outDir(),
+		Now:     time.Now,
 	})
+	return gen, cleanup, nil
+}
+
+func (m *multiEngine) openEngine(ctx context.Context, orgID types.ID) (*engine.Engine, func(), error) {
+	eng, _, _, cleanup, err := m.openServices(ctx, orgID)
+	if err != nil {
+		return nil, nil, err
+	}
 	return eng, cleanup, nil
 }
 
@@ -169,11 +509,66 @@ func (m *multiEngine) Metrics(ctx context.Context) (types.Metrics, []types.Aging
 	return eng.Metrics(ctx)
 }
 
+// Run implements server.Agent: it runs the org's agent runtime now.
+func (m *multiEngine) Run(ctx context.Context, caseID types.ID, trigger agent.Trigger) (agent.RunResult, error) {
+	orgID, ok := server.OrgIDFromContext(ctx)
+	if !ok || orgID == "" {
+		return agent.RunResult{}, errors.New("aran: agent call without org context")
+	}
+	_, rt, _, cleanup, err := m.openServices(ctx, orgID)
+	if err != nil {
+		return agent.RunResult{}, err
+	}
+	defer cleanup()
+	return rt.Run(ctx, caseID, trigger)
+}
+
+// Generate implements server.Docgen.
+func (m *multiEngine) Generate(ctx context.Context, caseID types.ID, kind string, approvalID types.ID, actor string) (types.LegalDoc, error) {
+	orgID, ok := server.OrgIDFromContext(ctx)
+	if !ok || orgID == "" {
+		return types.LegalDoc{}, errors.New("aran: docgen call without org context")
+	}
+	gen, cleanup, err := m.openGenerator(ctx, orgID)
+	if err != nil {
+		return types.LegalDoc{}, err
+	}
+	defer cleanup()
+	return gen.Generate(ctx, caseID, kind, approvalID, actor)
+}
+
+// Bundle implements server.Docgen.
+func (m *multiEngine) Bundle(ctx context.Context, caseID types.ID) (types.EvidenceBundle, error) {
+	orgID, ok := server.OrgIDFromContext(ctx)
+	if !ok || orgID == "" {
+		return types.EvidenceBundle{}, errors.New("aran: docgen call without org context")
+	}
+	gen, cleanup, err := m.openGenerator(ctx, orgID)
+	if err != nil {
+		return types.EvidenceBundle{}, err
+	}
+	defer cleanup()
+	return gen.Bundle(ctx, caseID)
+}
+
+// LimitationDeadline implements server.Docgen.
+func (m *multiEngine) LimitationDeadline(inv types.Invoice, debtor types.Debtor) (time.Time, bool) {
+	gen := docgen.New(docgen.Config{
+		Pack:    m.pack,
+		PackDir: m.packDirOr(),
+		OutDir:  m.outDir(),
+	})
+	return gen.LimitationDeadline(inv, debtor)
+}
+
+// --- commands ---
+
 func runServe(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
 	addr := fs.String("addr", "127.0.0.1:8080", "listen address")
 	control := fs.String("control", "control.sqlite", "control database path")
 	orgs := fs.String("orgs", "orgs", "directory holding per-org databases")
+	masterKeyFile := fs.String("master-key-file", "", "path to master key file (or ARAN_MASTER_KEY)")
 	dev := fs.Bool("dev", false, "development mode (log login codes, no Secure cookies)")
 	publicURL := fs.String("public-url", "", "external base URL")
 	worker := fs.Bool("worker", false, "run the engine tick loop in a background goroutine")
@@ -187,14 +582,32 @@ func runServe(args []string) error {
 		return err
 	}
 	defer engCtrl.Close()
-	me := &multiEngine{ctrl: engCtrl, pack: loadUSPack()}
-	h, err := server.New(server.Config{
+	sealer, err := loadOrCreateSealer(*control, *masterKeyFile)
+	if err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
+	me := &multiEngine{
+		ctrl:       engCtrl,
+		pack:       loadUSPack(),
+		sealer:     sealer,
+		controlDir: filepath.Dir(*control),
+		packDir:    findPackDir(),
+	}
+	cfg := server.Config{
 		ControlPath: *control,
 		OrgsDir:     *orgs,
 		DevMode:     *dev,
 		PublicURL:   *publicURL,
 		Engine:      me,
-	})
+		Agent:       me,
+		Docgen:      me,
+		Sealer:      sealer,
+		OutDir:      me.outDir(),
+	}
+	if ce, ok := store.ControlExtOf(engCtrl); ok {
+		cfg.ControlExt = ce
+	}
+	h, err := server.New(cfg)
 	if err != nil {
 		return err
 	}
@@ -216,6 +629,7 @@ func runServe(args []string) error {
 func runWorker(args []string) error {
 	fs := flag.NewFlagSet("worker", flag.ContinueOnError)
 	control := fs.String("control", "control.sqlite", "control database path")
+	masterKeyFile := fs.String("master-key-file", "", "path to master key file (or ARAN_MASTER_KEY)")
 	interval := fs.Duration("interval", 30*time.Second, "tick interval")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -227,7 +641,17 @@ func runWorker(args []string) error {
 		return err
 	}
 	defer ctrl.Close()
-	me := &multiEngine{ctrl: ctrl, pack: loadUSPack()}
+	sealer, err := loadOrCreateSealer(*control, *masterKeyFile)
+	if err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
+	me := &multiEngine{
+		ctrl:       ctrl,
+		pack:       loadUSPack(),
+		sealer:     sealer,
+		controlDir: filepath.Dir(*control),
+		packDir:    findPackDir(),
+	}
 	fmt.Printf("aran worker started (interval %s)\n", *interval)
 	runWorkerLoop(ctx, ctrl, me, *interval, os.Stdout)
 	return nil
@@ -280,6 +704,7 @@ func runMigrate(args []string) error {
 	fs := flag.NewFlagSet("migrate", flag.ContinueOnError)
 	control := fs.String("control", "control.sqlite", "control database path")
 	orgs := fs.String("orgs", "orgs", "directory holding per-org databases")
+	masterKeyFile := fs.String("master-key-file", "", "path to master key file (or ARAN_MASTER_KEY)")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -289,6 +714,9 @@ func runMigrate(args []string) error {
 		return err
 	}
 	defer ctrl.Close()
+	if _, err := loadOrCreateSealer(*control, *masterKeyFile); err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
 
 	ids, err := orgIDs(ctx, ctrl, *orgs)
 	if err != nil {
@@ -346,7 +774,7 @@ func orgIDs(ctx context.Context, ctrl *store.Control, orgsDir string) ([]types.I
 func runAdmin(args []string) error {
 	if len(args) < 1 {
 		usage()
-		return errors.New("admin requires a subcommand: create-user, create-org, list-orgs, tick")
+		return errors.New("admin requires a subcommand: create-user, create-org, list-orgs, tick, master-key")
 	}
 	switch args[0] {
 	case "create-user":
@@ -357,10 +785,53 @@ func runAdmin(args []string) error {
 		return adminListOrgs(args[1:])
 	case "tick":
 		return adminTick(args[1:])
+	case "master-key":
+		return adminMasterKey(args[1:])
 	default:
 		usage()
 		return fmt.Errorf("unknown admin subcommand %q", args[0])
 	}
+}
+
+func adminMasterKey(args []string) error {
+	fs := flag.NewFlagSet("admin master-key", flag.ContinueOnError)
+	controlDir := fs.String("control", ".", "control directory")
+	if err := fs.Parse(args); err != nil {
+		return err
+	}
+	dir := strings.TrimSpace(*controlDir)
+	if dir == "" {
+		dir = "."
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	path := filepath.Join(dir, "master.key")
+	if _, err := os.Stat(path); err == nil {
+		fmt.Println(path)
+		return nil
+	}
+	key, err := secrets.GenerateKey()
+	if err != nil {
+		return err
+	}
+	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		if errors.Is(err, os.ErrExist) {
+			fmt.Println(path)
+			return nil
+		}
+		return err
+	}
+	if _, err := f.WriteString(hex.EncodeToString(key) + "\n"); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	fmt.Println(path)
+	return nil
 }
 
 func adminCreateUser(args []string) error {
@@ -462,6 +933,7 @@ func adminListOrgs(args []string) error {
 func adminTick(args []string) error {
 	fs := flag.NewFlagSet("admin tick", flag.ContinueOnError)
 	control := fs.String("control", "control.sqlite", "control database path")
+	masterKeyFile := fs.String("master-key-file", "", "path to master key file (or ARAN_MASTER_KEY)")
 	orgID := fs.String("org", "", "org id to tick")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -475,7 +947,17 @@ func adminTick(args []string) error {
 		return err
 	}
 	defer ctrl.Close()
-	me := &multiEngine{ctrl: ctrl, pack: loadUSPack()}
+	sealer, err := loadOrCreateSealer(*control, *masterKeyFile)
+	if err != nil {
+		return fmt.Errorf("master key: %w", err)
+	}
+	me := &multiEngine{
+		ctrl:       ctrl,
+		pack:       loadUSPack(),
+		sealer:     sealer,
+		controlDir: filepath.Dir(*control),
+		packDir:    findPackDir(),
+	}
 	eng, cleanup, err := me.openEngine(ctx, types.ID(strings.TrimSpace(*orgID)))
 	if err != nil {
 		return err

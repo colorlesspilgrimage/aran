@@ -164,6 +164,14 @@ export default function ImportPage({ orgId }: ImportPageProps) {
               <span className="mono">debtor_email</span> — debtor email address.
             </li>
             <li>
+              <span className="mono">debtor_address</span> — postal address (used for
+              legal documents).
+            </li>
+            <li>
+              <span className="mono">debtor_state</span> — two-letter US state (used for
+              limitation deadlines).
+            </li>
+            <li>
               <span className="mono">amount</span> — required. In dollars; prefix with{' '}
               <span className="mono">c:</span> for cents.
             </li>
