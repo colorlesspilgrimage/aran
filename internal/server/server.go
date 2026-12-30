@@ -42,6 +42,10 @@ type Config struct {
 	UIDir     string    // static UI bundle directory; default "./ui/dist"
 	LogWriter io.Writer // where dev login codes / notices go; default os.Stderr
 	Now       func() time.Time
+
+	// Engine backs the P1 endpoints (metrics, payments, import, tick, run).
+	// Nil disables them with 503 engine_unavailable.
+	Engine Engine
 }
 
 type Server struct {
@@ -51,6 +55,7 @@ type Server struct {
 	mux    *http.ServeMux
 	logw   io.Writer
 	now    func() time.Time
+	engine Engine
 }
 
 // New builds the HTTP handler: /api routes, /ui static bundle, and session auth.
@@ -78,6 +83,7 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 		mux:    http.NewServeMux(),
 		logw:   cfg.LogWriter,
 		now:    cfg.Now,
+		engine: cfg.Engine,
 	}
 	if s.logw == nil {
 		s.logw = os.Stderr
@@ -115,6 +121,24 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/orgs/{org}/invoices", s.handleListInvoices)
 	m.HandleFunc("POST /api/orgs/{org}/invoices", s.handleCreateInvoice)
 	m.HandleFunc("GET /api/orgs/{org}/invoices/{id}", s.handleGetInvoice)
+
+	// P1 silent-path surface.
+	m.HandleFunc("GET /api/orgs/{org}/metrics", s.handleMetrics)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/run", s.handleCaseRun)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/payments", s.handleRecordPayment)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/messages", s.handleListMessages)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/messages", s.handleCreateMessage)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/timeline", s.handleCaseTimeline)
+	m.HandleFunc("GET /api/orgs/{org}/debtors/{id}/contacts", s.handleListContacts)
+	m.HandleFunc("POST /api/orgs/{org}/debtors/{id}/contacts", s.handleCreateContact)
+	m.HandleFunc("GET /api/orgs/{org}/playbook", s.handleGetPlaybook)
+	m.HandleFunc("PUT /api/orgs/{org}/playbook", s.handlePutPlaybook)
+	m.HandleFunc("GET /api/orgs/{org}/settings", s.handleGetSettings)
+	m.HandleFunc("PUT /api/orgs/{org}/settings", s.handlePutSettings)
+	m.HandleFunc("POST /api/orgs/{org}/import/invoices", s.handleImportInvoices)
+	m.HandleFunc("POST /api/orgs/{org}/engine/tick", s.handleEngineTick)
+	m.HandleFunc("GET /api/orgs/{org}/approvals", s.handleListApprovals)
+	m.HandleFunc("POST /api/orgs/{org}/approvals/{id}/decide", s.handleDecideApproval)
 
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "route not found")
