@@ -104,4 +104,83 @@ describe('ImportPage', () => {
       'number,debtor_name,amount\nINV-1,Acme,10.00',
     );
   });
+
+  it('posts statement payments CSV and renders the payment report', async () => {
+    const PAY = 'date,amount,reference,invoice_number\n2026-12-28,1250.00,WIRE-1,INV-2001\n';
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (String(url) === '/api/orgs/org_1/import/payments' && init?.method === 'POST') {
+        return jsonResponse(
+          {
+            report: {
+              rows: 2,
+              recorded: 1,
+              skipped: 1,
+              errors: ['row 3: invoice INV-999 not found'],
+            },
+          },
+          200,
+        );
+      }
+      return jsonResponse({ error: { code: 'not_found', message: 'unexpected request' } }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<ImportPage orgId="org_1" />);
+    fireEvent.change(screen.getByLabelText('Or paste rows'), { target: { value: PAY } });
+    fireEvent.click(screen.getByRole('button', { name: 'Import payments' }));
+
+    await waitFor(() =>
+      expect(
+        fetchMock.mock.calls.some(
+          ([url, init]) =>
+            String(url) === '/api/orgs/org_1/import/payments' && init?.method === 'POST',
+        ),
+      ).toBe(true),
+    );
+    const call = fetchMock.mock.calls.find(
+      ([url, init]) =>
+        String(url) === '/api/orgs/org_1/import/payments' && init?.method === 'POST',
+    ) as [RequestInfo | URL, RequestInit];
+    expect(call[1].body).toBe(PAY);
+
+    expect(await screen.findByText('Payments imported: 1 recorded, 1 skipped.')).toBeInTheDocument();
+    expect(screen.getByText('Recorded')).toBeInTheDocument();
+    expect(screen.getByText('row 3: invoice INV-999 not found')).toBeInTheDocument();
+  });
+
+  it('imports open invoices from Stripe and reports the counts', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async (url, init) => {
+      if (String(url) === '/api/orgs/org_1/import/stripe' && init?.method === 'POST') {
+        return jsonResponse(
+          { report: { rows: 2, created: 2, skipped: 0 }, invoices: 2 },
+          200,
+        );
+      }
+      return jsonResponse({ error: { code: 'not_found', message: 'unexpected request' } }, 404);
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<ImportPage orgId="org_1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Stripe' }));
+
+    expect(
+      await screen.findByText('Stripe returned 2 open invoices: 2 created, 0 skipped.'),
+    ).toBeInTheDocument();
+  });
+
+  it('surfaces stripe_not_configured when Stripe is not set up', async () => {
+    const fetchMock = vi.fn<typeof fetch>().mockImplementation(async () =>
+      jsonResponse(
+        { error: { code: 'stripe_not_configured', message: 'Stripe is not configured' } },
+        400,
+      ),
+    );
+    vi.stubGlobal('fetch', fetchMock);
+
+    render(<ImportPage orgId="org_1" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Import from Stripe' }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Stripe is not configured');
+  });
 });
