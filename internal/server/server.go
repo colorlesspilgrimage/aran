@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"github.com/colorlesspilgrimage/aran/internal/domain"
+	"github.com/colorlesspilgrimage/aran/internal/providers"
+	"github.com/colorlesspilgrimage/aran/internal/secrets"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
@@ -46,16 +48,39 @@ type Config struct {
 	// Engine backs the P1 endpoints (metrics, payments, import, tick, run).
 	// Nil disables them with 503 engine_unavailable.
 	Engine Engine
+
+	// P2–P4 services. Nil disables the endpoints that depend on them with
+	// 503 code "unavailable".
+	Agent     Agent
+	Docgen    Docgen
+	Discovery Discovery
+	Sealer    *secrets.Sealer
+	// ControlExt is the optional per-org provider/mail/discovery config
+	// surface. When nil, NewWithDeps uses ctrl when it implements it.
+	ControlExt store.ControlExt
+	// OutDir is the render root for legal documents; downloads outside it
+	// are refused.
+	OutDir string
+	// ProviderFactory builds a gateway for the provider test endpoint;
+	// nil defaults to providers.New.
+	ProviderFactory func(providers.Config) (providers.Gateway, error)
 }
 
 type Server struct {
-	cfg    Config
-	ctrl   store.ControlRepo
-	opener store.Opener
-	mux    *http.ServeMux
-	logw   io.Writer
-	now    func() time.Time
-	engine Engine
+	cfg             Config
+	ctrl            store.ControlRepo
+	opener          store.Opener
+	mux             *http.ServeMux
+	logw            io.Writer
+	now             func() time.Time
+	engine          Engine
+	agent           Agent
+	docgen          Docgen
+	discovery       Discovery
+	sealer          *secrets.Sealer
+	ctrlExt         store.ControlExt
+	outDir          string
+	providerFactory func(providers.Config) (providers.Gateway, error)
 }
 
 // New builds the HTTP handler: /api routes, /ui static bundle, and session auth.
@@ -77,19 +102,34 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 		return nil, errors.New("server: nil org opener")
 	}
 	s := &Server{
-		cfg:    cfg,
-		ctrl:   ctrl,
-		opener: opener,
-		mux:    http.NewServeMux(),
-		logw:   cfg.LogWriter,
-		now:    cfg.Now,
-		engine: cfg.Engine,
+		cfg:             cfg,
+		ctrl:            ctrl,
+		opener:          opener,
+		mux:             http.NewServeMux(),
+		logw:            cfg.LogWriter,
+		now:             cfg.Now,
+		engine:          cfg.Engine,
+		agent:           cfg.Agent,
+		docgen:          cfg.Docgen,
+		discovery:       cfg.Discovery,
+		sealer:          cfg.Sealer,
+		ctrlExt:         cfg.ControlExt,
+		outDir:          cfg.OutDir,
+		providerFactory: cfg.ProviderFactory,
 	}
 	if s.logw == nil {
 		s.logw = os.Stderr
 	}
 	if s.now == nil {
 		s.now = func() time.Time { return time.Now().UTC() }
+	}
+	if s.ctrlExt == nil {
+		if e, ok := ctrl.(store.ControlExt); ok {
+			s.ctrlExt = e
+		}
+	}
+	if s.providerFactory == nil {
+		s.providerFactory = providers.New
 	}
 	s.routes()
 	return s.mux, nil
@@ -139,6 +179,39 @@ func (s *Server) routes() {
 	m.HandleFunc("POST /api/orgs/{org}/engine/tick", s.handleEngineTick)
 	m.HandleFunc("GET /api/orgs/{org}/approvals", s.handleListApprovals)
 	m.HandleFunc("POST /api/orgs/{org}/approvals/{id}/decide", s.handleDecideApproval)
+
+	// P2–P4 surface.
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/mandate", s.handleGetMandate)
+	m.HandleFunc("PUT /api/orgs/{org}/cases/{id}/mandate", s.handlePutMandate)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/settlements", s.handleListSettlements)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/settlements", s.handleCreateSettlement)
+	m.HandleFunc("POST /api/orgs/{org}/settlements/{sid}/accept", s.handleAcceptSettlement)
+	m.HandleFunc("POST /api/orgs/{org}/settlements/{sid}/void", s.handleVoidSettlement)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/disputes", s.handleListDisputes)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/disputes", s.handleCreateDispute)
+	m.HandleFunc("POST /api/orgs/{org}/disputes/{did}/resolve", s.handleResolveDispute)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/legal-docs", s.handleListLegalDocs)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/legal-docs", s.handleGenerateLegalDoc)
+	m.HandleFunc("GET /api/orgs/{org}/legal-docs/{did}/download", s.handleDownloadLegalDoc)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/bundle", s.handleCreateBundle)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/limitation", s.handleLimitation)
+	m.HandleFunc("GET /api/orgs/{org}/approvals/{aid}", s.handleGetApproval)
+	m.HandleFunc("GET /api/orgs/{org}/cases/{id}/agent-runs", s.handleListAgentRuns)
+	m.HandleFunc("POST /api/orgs/{org}/cases/{id}/agent", s.handleCaseAgent)
+	m.HandleFunc("PUT /api/orgs/{org}/cases/{id}/autonomy", s.handlePutAutonomy)
+	m.HandleFunc("GET /api/orgs/{org}/providers", s.handleListProviders)
+	m.HandleFunc("PUT /api/orgs/{org}/providers/{name}", s.handlePutProvider)
+	m.HandleFunc("DELETE /api/orgs/{org}/providers/{name}", s.handleDeleteProvider)
+	m.HandleFunc("POST /api/orgs/{org}/providers/{name}/test", s.handleTestProvider)
+	m.HandleFunc("GET /api/orgs/{org}/providers/notice", s.handleProviderNotice)
+	m.HandleFunc("GET /api/orgs/{org}/mail", s.handleGetMail)
+	m.HandleFunc("PUT /api/orgs/{org}/mail", s.handlePutMail)
+	m.HandleFunc("DELETE /api/orgs/{org}/mail", s.handleDeleteMail)
+	m.HandleFunc("POST /api/orgs/{org}/mail/test", s.handleTestMail)
+	m.HandleFunc("GET /api/orgs/{org}/discovery", s.handleGetDiscovery)
+	m.HandleFunc("PUT /api/orgs/{org}/discovery", s.handlePutDiscovery)
+	m.HandleFunc("GET /api/orgs/{org}/dnc", s.handleListDNC)
+	m.HandleFunc("POST /api/orgs/{org}/dnc", s.handleCreateDNC)
 
 	m.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "not_found", "route not found")
