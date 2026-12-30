@@ -5,6 +5,10 @@ import (
 	"errors"
 	"time"
 
+	"github.com/colorlesspilgrimage/aran/internal/legal"
+	"github.com/colorlesspilgrimage/aran/internal/mail"
+	"github.com/colorlesspilgrimage/aran/internal/prompts"
+	"github.com/colorlesspilgrimage/aran/internal/providers"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
@@ -72,7 +76,37 @@ type RunResult struct {
 	Detail     string          `json:"detail"`
 }
 
+// Config describes one org's agent runtime.
+type Config struct {
+	Repo             store.FullOrg
+	Gateway          providers.Gateway // nil = template-only mode, no model calls
+	Pack             *legal.Pack
+	Prompts          *prompts.Registry
+	Mail             mail.Transport
+	Discovery        DiscoveryRunner
+	Now              func() time.Time
+	OrgName          string
+	FromAddress      string
+	ReplyDomain      string
+	OutDir           string
+	MaxModelCalls    int   // per run, default 3
+	RunBudgetMicro   int64 // per run, default 250_000 ($0.25)
+	DailyBudgetMicro int64 // per org per day, default 2_000_000 ($2.00)
+	DefaultAutonomy  types.Autonomy
+}
+
+// DiscoveryRunner is the contact-discovery hook (internal/discovery.Runner).
+type DiscoveryRunner interface {
+	Discover(ctx context.Context, caseID types.ID) error
+}
+
+// Runtime executes agent runs for one org.
+type Runtime struct{ cfg Config }
+
+// New validates the config and returns a runtime.
+func New(cfg Config) (*Runtime, error) { return &Runtime{cfg: cfg}, nil }
+
 // Run executes one agent run for a case. See docs/01-implementation-plan.md §4.1.
-func Run(ctx context.Context, org *store.Org, caseID types.ID, trigger Trigger) (RunResult, error) {
+func (r *Runtime) Run(ctx context.Context, caseID types.ID, trigger Trigger) (RunResult, error) {
 	return RunResult{}, ErrNotImplemented
 }
