@@ -16,6 +16,11 @@ import ThreadPanel from '../components/ThreadPanel';
 import PaymentsPanel from '../components/PaymentsPanel';
 import ApprovalsPanel from '../components/ApprovalsPanel';
 import ContactsPanel from '../components/ContactsPanel';
+import AgentPanel from '../components/AgentPanel';
+import MandatePanel from '../components/MandatePanel';
+import NegotiationPanel from '../components/NegotiationPanel';
+import DisputesPanel from '../components/DisputesPanel';
+import DocumentsPanel from '../components/DocumentsPanel';
 
 interface CaseDetailProps {
   orgId: string;
@@ -104,9 +109,9 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
   const ptps = data?.ptps ?? [];
   const settlements = data?.settlements ?? [];
   const disputes = data?.disputes ?? [];
-  const legalDocs = data?.legal_docs ?? [];
-  const hasRecords =
-    ptps.length > 0 || settlements.length > 0 || disputes.length > 0 || legalDocs.length > 0;
+  const agentRuns = data?.agent_runs ?? [];
+  const llmCalls = data?.llm_calls ?? [];
+  const hasRecords = ptps.length > 0;
 
   const outstanding = data
     ? Math.max(0, data.invoice.amount_cents - data.invoice.paid_cents)
@@ -233,6 +238,40 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
                 onChanged={reload}
               />
 
+              <AgentPanel
+                orgId={orgId}
+                caseId={caseId}
+                autonomy={data.case.autonomy}
+                runs={agentRuns}
+                llmCalls={llmCalls}
+                onChanged={reload}
+              />
+
+              <MandatePanel
+                orgId={orgId}
+                caseId={caseId}
+                currency={currency}
+                onChanged={reload}
+              />
+
+              <NegotiationPanel
+                orgId={orgId}
+                caseId={caseId}
+                currency={currency}
+                settlements={settlements}
+                onChanged={reload}
+              />
+
+              <DisputesPanel
+                orgId={orgId}
+                caseId={caseId}
+                currency={currency}
+                disputes={disputes}
+                onChanged={reload}
+              />
+
+              <DocumentsPanel orgId={orgId} caseId={caseId} onChanged={reload} />
+
               <section className="panel panel-pad" aria-labelledby="timeline-heading">
                 <h2 className="panel-title" id="timeline-heading">
                   Timeline
@@ -269,7 +308,12 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
             </div>
 
             <aside className="stack">
-              <ApprovalsPanel orgId={orgId} approvals={approvals} onChanged={reload} />
+              <ApprovalsPanel
+                orgId={orgId}
+                approvals={approvals}
+                currency={currency}
+                onChanged={reload}
+              />
 
               <ContactsPanel
                 orgId={orgId}
@@ -311,81 +355,20 @@ export default function CaseDetail({ orgId, caseId, onBack }: CaseDetailProps) {
                   <h2 className="panel-title" id="records-heading">
                     Promises and records
                   </h2>
-                  {ptps.length > 0 && (
-                    <>
-                      <h3 className="sub-heading">Promises to pay</h3>
-                      <ul className="record-list">
-                        {ptps.map((p) => (
-                          <li key={p.id} className="record-item record-item-compact">
-                            <div className="record-head">
-                              <span className="record-title num">
-                                {formatMoney(p.amount_cents, currency)}
-                              </span>
-                              <Badge tone={ptpTone(p.state)}>{formatLabel(p.state)}</Badge>
-                            </div>
-                            <p className="record-meta">Due {formatDate(p.due_date)}</p>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {settlements.length > 0 && (
-                    <>
-                      <h3 className="sub-heading">Settlements</h3>
-                      <ul className="record-list">
-                        {settlements.map((s) => (
-                          <li key={s.id} className="record-item record-item-compact">
-                            <div className="record-head">
-                              <span className="record-title num">
-                                {s.total_cents != null
-                                  ? formatMoney(s.total_cents, currency)
-                                  : 'Settlement'}
-                              </span>
-                              <Badge tone="neutral">{formatLabel(s.state)}</Badge>
-                            </div>
-                            {s.kind && <p className="record-meta">{formatLabel(s.kind)}</p>}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {disputes.length > 0 && (
-                    <>
-                      <h3 className="sub-heading">Disputes</h3>
-                      <ul className="record-list">
-                        {disputes.map((d) => (
-                          <li key={d.id} className="record-item record-item-compact">
-                            <div className="record-head">
-                              <span className="record-title">{d.reason || 'Dispute'}</span>
-                              <Badge tone="attention">{formatLabel(d.state)}</Badge>
-                            </div>
-                            {d.claimed_cents != null && (
-                              <p className="record-meta num">
-                                Claimed {formatMoney(d.claimed_cents, currency)}
-                              </p>
-                            )}
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                  {legalDocs.length > 0 && (
-                    <>
-                      <h3 className="sub-heading">Legal documents</h3>
-                      <ul className="record-list">
-                        {legalDocs.map((d) => (
-                          <li key={d.id} className="record-item record-item-compact">
-                            <div className="record-head">
-                              <span className="record-title">
-                                {formatLabel(d.kind || 'document')}
-                              </span>
-                              <span className="tag">{d.template_id || d.pack_id || 'document'}</span>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
+                  <h3 className="sub-heading">Promises to pay</h3>
+                  <ul className="record-list">
+                    {ptps.map((p) => (
+                      <li key={p.id} className="record-item record-item-compact">
+                        <div className="record-head">
+                          <span className="record-title num">
+                            {formatMoney(p.amount_cents, currency)}
+                          </span>
+                          <Badge tone={ptpTone(p.state)}>{formatLabel(p.state)}</Badge>
+                        </div>
+                        <p className="record-meta">Due {formatDate(p.due_date)}</p>
+                      </li>
+                    ))}
+                  </ul>
                 </section>
               )}
             </aside>

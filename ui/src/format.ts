@@ -292,3 +292,241 @@ export function engineReportSummary(report: EngineReport, subject = 'Pass'): str
   }
   return text;
 }
+
+export function formatMicro(micro: number): string {
+  if (!Number.isFinite(micro) || micro === 0) return '$0.00';
+  const dollars = micro / 1_000_000;
+  if (Math.abs(dollars) < 0.01) {
+    return `$${dollars.toFixed(4)}`;
+  }
+  return new Intl.NumberFormat('en-US', {
+    style: 'currency',
+    currency: 'USD',
+    maximumFractionDigits: 4,
+  }).format(dollars);
+}
+
+export function shortHash(value: string | null | undefined, length = 12): string {
+  if (!value) return '—';
+  return value.length > length ? value.slice(0, length) : value;
+}
+
+export function formatBps(bps: number): string {
+  if (!Number.isFinite(bps)) return '—';
+  return `${new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 }).format(bps / 100)}%`;
+}
+
+export function settlementTone(state: string): StateTone {
+  switch (state) {
+    case 'proposed':
+      return 'attention';
+    case 'agreed':
+    case 'active':
+      return 'active';
+    case 'completed':
+      return 'good';
+    default:
+      return 'neutral';
+  }
+}
+
+export function settlementStateLabel(state: string): string {
+  switch (state) {
+    case 'proposed':
+      return 'Proposed';
+    case 'agreed':
+      return 'Agreed';
+    case 'active':
+      return 'Active';
+    case 'completed':
+      return 'Completed';
+    case 'voided':
+      return 'Voided';
+    default:
+      return state ? formatLabel(state) : 'Unknown';
+  }
+}
+
+export function settlementKindLabel(kind: string): string {
+  switch (kind) {
+    case 'lump':
+      return 'Lump sum';
+    case 'installments':
+      return 'Instalments';
+    default:
+      return kind ? formatLabel(kind) : 'Settlement';
+  }
+}
+
+export function disputeTone(state: string): StateTone {
+  switch (state) {
+    case 'open':
+      return 'attention';
+    case 'answered':
+      return 'active';
+    case 'resolved_creditor':
+      return 'good';
+    case 'escalated':
+      return 'serious';
+    default:
+      return 'neutral';
+  }
+}
+
+export function disputeStateLabel(state: string): string {
+  switch (state) {
+    case 'open':
+      return 'Open';
+    case 'answered':
+      return 'Answered';
+    case 'resolved_creditor':
+      return 'Resolved for creditor';
+    case 'conceded':
+      return 'Conceded';
+    case 'escalated':
+      return 'Escalated';
+    default:
+      return state ? formatLabel(state) : 'Unknown';
+  }
+}
+
+export function legalDocKindLabel(kind: string): string {
+  switch (kind) {
+    case 'demand_letter':
+      return 'Demand letter';
+    case 'pre_action':
+      return 'Pre-action notice';
+    case 'small_claims_packet':
+      return 'Small claims packet';
+    default:
+      return kind ? formatLabel(kind) : 'Document';
+  }
+}
+
+export function providerKindLabel(kind: string): string {
+  switch (kind) {
+    case 'openai':
+      return 'OpenAI';
+    case 'anthropic':
+      return 'Anthropic';
+    case 'openai_compat':
+      return 'OpenAI-compatible';
+    case 'codex_oauth':
+      return 'Codex OAuth';
+    case 'claude_oauth':
+      return 'Claude OAuth';
+    default:
+      return kind ? formatLabel(kind) : 'Unknown';
+  }
+}
+
+export function mailKindLabel(kind: string): string {
+  switch (kind) {
+    case 'gmail':
+      return 'Gmail';
+    case 'smtp':
+      return 'SMTP';
+    case 'graph':
+      return 'Microsoft Graph';
+    default:
+      return kind ? formatLabel(kind) : 'Unknown';
+  }
+}
+
+export function tregModeLabel(mode: string): string {
+  switch (mode) {
+    case 'end_user':
+      return 'End user';
+    case 'own_token':
+      return 'Own token';
+    case 'platform':
+      return 'Platform';
+    default:
+      return mode ? formatLabel(mode) : 'Off';
+  }
+}
+
+export function dncScopeLabel(scope: string): string {
+  switch (scope) {
+    case 'email':
+      return 'Email';
+    case 'phone':
+      return 'Phone';
+    case 'person':
+      return 'Person';
+    case 'domain':
+      return 'Domain';
+    default:
+      return scope ? formatLabel(scope) : 'Unknown';
+  }
+}
+
+export function dncReasonLabel(reason: string): string {
+  switch (reason) {
+    case 'opt_out':
+      return 'Opted out';
+    case 'treg_451':
+      return 'Registry refusal';
+    case 'human':
+      return 'Added by staff';
+    case 'complaint':
+      return 'Complaint';
+    default:
+      return reason ? formatLabel(reason) : 'Unknown';
+  }
+}
+
+export function agentOutcomeLabel(outcome: string): string {
+  switch (outcome) {
+    case 'completed':
+    case 'acted':
+      return 'Completed';
+    case 'no_action':
+      return 'No action';
+    case 'awaiting_approval':
+      return 'Awaiting approval';
+    case 'skipped':
+      return 'Skipped';
+    case 'error':
+    case 'failed':
+      return 'Failed';
+    default:
+      return outcome ? formatLabel(outcome) : 'Finished';
+  }
+}
+
+export function agentOutcomeTone(outcome: string): StateTone {
+  switch (outcome) {
+    case 'completed':
+    case 'acted':
+      return 'good';
+    case 'awaiting_approval':
+      return 'attention';
+    case 'error':
+    case 'failed':
+      return 'serious';
+    case 'skipped':
+      return 'neutral';
+    default:
+      return 'active';
+  }
+}
+
+export function llmTaskLabel(task: string): string {
+  switch (task) {
+    case 'classify_reply':
+      return 'Classify reply';
+    case 'extract':
+      return 'Extract';
+    case 'draft_message':
+      return 'Draft message';
+    case 'negotiate':
+      return 'Negotiate';
+    case 'legal_suggest':
+      return 'Legal suggestion';
+    case 'summarize_case':
+      return 'Summarize case';
+    default:
+      return task ? formatLabel(task) : 'Unknown task';
+  }
+}

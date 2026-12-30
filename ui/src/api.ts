@@ -167,10 +167,14 @@ export interface Ptp {
 
 export interface Settlement {
   id: string;
+  version?: number;
   state: string;
   kind?: string;
   total_cents?: number;
   written_off_cents?: number;
+  terms?: unknown;
+  installments?: SettlementInstallment[];
+  created_at?: string;
 }
 
 export interface Dispute {
@@ -178,6 +182,8 @@ export interface Dispute {
   state: string;
   reason?: string;
   claimed_cents?: number;
+  opened_at?: string;
+  closed_at?: string | null;
 }
 
 export interface LegalDoc {
@@ -185,6 +191,248 @@ export interface LegalDoc {
   kind?: string;
   pack_id?: string;
   template_id?: string;
+  sha256?: string;
+  approval_id?: string;
+  created_at?: string;
+}
+
+export interface AgentRun {
+  id: string;
+  trigger: string;
+  started_at: string;
+  finished_at?: string | null;
+  outcome: string;
+  model_calls: number;
+  cost_micro: number;
+  error?: string;
+}
+
+export interface LLMCall {
+  id: string;
+  run_id?: string;
+  task: string;
+  provider?: string;
+  model?: string;
+  prompt_version?: string;
+  input_tokens?: number;
+  output_tokens?: number;
+  cost_micro?: number;
+  latency_ms?: number;
+  at?: string;
+}
+
+export interface Mandate {
+  id?: string;
+  case_id?: string;
+  version: number;
+  floor_cents: number;
+  max_installments: number;
+  max_term_days: number;
+  max_discount_bps: number;
+  allow_late_fee_waiver: boolean;
+  expires_at?: string | null;
+  created_by?: string;
+  created_at?: string;
+}
+
+export interface MandateResponse {
+  mandate: Mandate | null;
+  history: Mandate[];
+}
+
+export interface MandateRequest {
+  floor_cents: number;
+  max_installments: number;
+  max_term_days: number;
+  max_discount_bps: number;
+  allow_late_fee_waiver: boolean;
+  expires_at: string;
+}
+
+export interface SettlementInstallment {
+  id?: string;
+  seq?: number;
+  amount_cents: number;
+  due_date: string;
+  state?: string;
+}
+
+export interface SettlementTermInstallment {
+  amount_cents: number;
+  due_date: string;
+}
+
+export interface SettlementCheck {
+  allowed: boolean;
+  reasons: string[];
+  floor_cents: number;
+  written_off_cents: number;
+  needs_approval: boolean;
+}
+
+export interface SettlementProposalRequest {
+  kind: 'lump' | 'installments';
+  total_cents: number;
+  installments: SettlementTermInstallment[];
+  late_fee_waived: boolean;
+  note: string;
+}
+
+export interface SettlementProposalResponse {
+  settlement: Settlement;
+  check: SettlementCheck;
+  approval_id?: string;
+}
+
+export interface SettlementAcceptResponse {
+  settlement: Settlement;
+  installments: SettlementInstallment[];
+}
+
+export interface SettlementResponse {
+  settlement: Settlement;
+}
+
+export interface DisputeResponse {
+  dispute: Dispute;
+  disputes?: Dispute[];
+}
+
+export interface LegalDocListResponse {
+  legal_docs: LegalDoc[];
+}
+
+export interface LegalDocResponse {
+  legal_doc: LegalDoc;
+}
+
+export interface EvidenceBundle {
+  id: string;
+  path?: string;
+  sha256: string;
+  created_at?: string;
+}
+
+export interface EvidenceBundleResponse {
+  bundle: EvidenceBundle;
+}
+
+export interface LimitationResponse {
+  known: boolean;
+  deadline?: string | null;
+}
+
+export interface AgentRunResult {
+  outcome: string;
+  case_state: string;
+  cost_micro: number;
+  model_calls: number;
+  detail: string;
+}
+
+export interface AgentRunResponse {
+  result: AgentRunResult;
+}
+
+export interface AutonomyResponse {
+  case: CaseRow;
+}
+
+export interface ProviderRow {
+  provider: string;
+  kind: string;
+  base_url: string;
+  model: string;
+  enabled: boolean;
+  tos_ack_version?: number;
+  has_secret: boolean;
+  updated_at?: string;
+}
+
+export interface ProviderListResponse {
+  providers: ProviderRow[];
+}
+
+export interface ProviderResponse {
+  provider: ProviderRow;
+}
+
+export interface ProviderNoticeResponse {
+  subscription_oauth_warning: string;
+}
+
+export interface ProviderSaveRequest {
+  kind: string;
+  base_url: string;
+  model: string;
+  api_key?: string;
+  enabled: boolean;
+  tos_ack: boolean;
+}
+
+export interface ProviderTestResponse {
+  ready: boolean;
+  error?: string;
+}
+
+export interface MailConfig {
+  kind: string;
+  address: string;
+  meta?: unknown;
+  has_secret?: boolean;
+}
+
+export interface MailResponse {
+  mail: MailConfig | null;
+}
+
+export interface MailSaveRequest {
+  kind: string;
+  address: string;
+  secret?: string;
+  meta?: unknown;
+}
+
+export interface MailTestResponse {
+  ok: boolean;
+  error?: string;
+}
+
+export interface TregConfig {
+  mode: string;
+  has_secret?: boolean;
+}
+
+export interface DiscoveryResponse {
+  treg: TregConfig;
+}
+
+export interface DiscoverySaveRequest {
+  mode: string;
+  token?: string;
+}
+
+export interface DNCEntry {
+  id: string;
+  scope: string;
+  value_norm: string;
+  reason: string;
+  case_id?: string | null;
+  created_at?: string;
+}
+
+export interface DNCListResponse {
+  entries: DNCEntry[];
+}
+
+export interface DNCResponse {
+  entry: DNCEntry;
+}
+
+export interface DNCCreateRequest {
+  scope: string;
+  value_norm: string;
+  reason: string;
 }
 
 export interface CaseDetailResponse {
@@ -199,6 +447,9 @@ export interface CaseDetailResponse {
   settlements: Settlement[];
   disputes: Dispute[];
   legal_docs: LegalDoc[];
+  agent_runs?: AgentRun[];
+  llm_calls?: LLMCall[];
+  mandate?: Mandate | null;
 }
 
 export interface RecordPaymentRequest {
@@ -432,6 +683,18 @@ function orgPath(orgId: string, suffix: string): string {
   return `/api/orgs/${encodeURIComponent(orgId)}${suffix}`;
 }
 
+async function requestText(path: string): Promise<string> {
+  const res = await fetch(path, { method: 'GET', credentials: 'include' });
+  if (!res.ok) {
+    throw await readError(res);
+  }
+  return res.text();
+}
+
+function casePath(orgId: string, caseId: string, suffix: string): string {
+  return orgPath(orgId, `/cases/${encodeURIComponent(caseId)}${suffix}`);
+}
+
 export const api = {
   requestCode(email: string): Promise<void> {
     return request<void>('POST', '/api/auth/request-code', { email });
@@ -555,6 +818,172 @@ export const api = {
 
   createInvoice(orgId: string, body: CreateInvoiceRequest): Promise<CreateInvoiceResponse> {
     return request<CreateInvoiceResponse>('POST', orgPath(orgId, '/invoices'), body);
+  },
+
+  getMandate(orgId: string, caseId: string): Promise<MandateResponse> {
+    return request<MandateResponse>('GET', casePath(orgId, caseId, '/mandate'));
+  },
+
+  saveMandate(orgId: string, caseId: string, body: MandateRequest): Promise<{ mandate: Mandate }> {
+    return request<{ mandate: Mandate }>('PUT', casePath(orgId, caseId, '/mandate'), body);
+  },
+
+  listSettlements(orgId: string, caseId: string): Promise<{ settlements: Settlement[] }> {
+    return request<{ settlements: Settlement[] }>('GET', casePath(orgId, caseId, '/settlements'));
+  },
+
+  proposeSettlement(
+    orgId: string,
+    caseId: string,
+    body: SettlementProposalRequest,
+  ): Promise<SettlementProposalResponse> {
+    return request<SettlementProposalResponse>('POST', casePath(orgId, caseId, '/settlements'), body);
+  },
+
+  acceptSettlement(
+    orgId: string,
+    caseId: string,
+    settlementId: string,
+  ): Promise<SettlementAcceptResponse> {
+    return request<SettlementAcceptResponse>(
+      'POST',
+      casePath(orgId, caseId, `/settlements/${encodeURIComponent(settlementId)}/accept`),
+      {},
+    );
+  },
+
+  voidSettlement(orgId: string, caseId: string, settlementId: string): Promise<SettlementResponse> {
+    return request<SettlementResponse>(
+      'POST',
+      casePath(orgId, caseId, `/settlements/${encodeURIComponent(settlementId)}/void`),
+      {},
+    );
+  },
+
+  listDisputes(orgId: string, caseId: string): Promise<{ disputes: Dispute[] }> {
+    return request<{ disputes: Dispute[] }>('GET', casePath(orgId, caseId, '/disputes'));
+  },
+
+  openDispute(
+    orgId: string,
+    caseId: string,
+    body: { reason: string; claimed_cents: number },
+  ): Promise<DisputeResponse> {
+    return request<DisputeResponse>('POST', casePath(orgId, caseId, '/disputes'), body);
+  },
+
+  resolveDispute(
+    orgId: string,
+    caseId: string,
+    disputeId: string,
+    body: { outcome: 'creditor' | 'conceded' | 'escalated'; note: string },
+  ): Promise<DisputeResponse> {
+    return request<DisputeResponse>(
+      'POST',
+      casePath(orgId, caseId, `/disputes/${encodeURIComponent(disputeId)}/resolve`),
+      body,
+    );
+  },
+
+  listLegalDocs(orgId: string, caseId: string): Promise<LegalDocListResponse> {
+    return request<LegalDocListResponse>('GET', casePath(orgId, caseId, '/legal-docs'));
+  },
+
+  generateLegalDoc(
+    orgId: string,
+    caseId: string,
+    body: { kind: 'demand_letter' | 'pre_action' | 'small_claims_packet' },
+  ): Promise<LegalDocResponse> {
+    return request<LegalDocResponse>('POST', casePath(orgId, caseId, '/legal-docs'), body);
+  },
+
+  downloadLegalDoc(orgId: string, caseId: string, docId: string): Promise<string> {
+    return requestText(
+      casePath(orgId, caseId, `/legal-docs/${encodeURIComponent(docId)}/download`),
+    );
+  },
+
+  buildBundle(orgId: string, caseId: string): Promise<EvidenceBundleResponse> {
+    return request<EvidenceBundleResponse>('POST', casePath(orgId, caseId, '/bundle'), {});
+  },
+
+  getLimitation(orgId: string, caseId: string): Promise<LimitationResponse> {
+    return request<LimitationResponse>('GET', casePath(orgId, caseId, '/limitation'));
+  },
+
+  runAgent(orgId: string, caseId: string): Promise<AgentRunResponse> {
+    return request<AgentRunResponse>('POST', casePath(orgId, caseId, '/agent'), {});
+  },
+
+  setAutonomy(orgId: string, caseId: string, autonomy: string): Promise<AutonomyResponse> {
+    return request<AutonomyResponse>('PUT', casePath(orgId, caseId, '/autonomy'), { autonomy });
+  },
+
+  listProviders(orgId: string): Promise<ProviderListResponse> {
+    return request<ProviderListResponse>('GET', orgPath(orgId, '/providers'));
+  },
+
+  saveProvider(
+    orgId: string,
+    providerName: string,
+    body: ProviderSaveRequest,
+  ): Promise<ProviderResponse> {
+    return request<ProviderResponse>(
+      'PUT',
+      orgPath(orgId, `/providers/${encodeURIComponent(providerName)}`),
+      body,
+    );
+  },
+
+  deleteProvider(orgId: string, providerName: string): Promise<void> {
+    return request<void>(
+      'DELETE',
+      orgPath(orgId, `/providers/${encodeURIComponent(providerName)}`),
+    );
+  },
+
+  testProvider(orgId: string, providerName: string): Promise<ProviderTestResponse> {
+    return request<ProviderTestResponse>(
+      'POST',
+      orgPath(orgId, `/providers/${encodeURIComponent(providerName)}/test`),
+      {},
+    );
+  },
+
+  getProviderNotice(orgId: string): Promise<ProviderNoticeResponse> {
+    return request<ProviderNoticeResponse>('GET', orgPath(orgId, '/providers/notice'));
+  },
+
+  getMail(orgId: string): Promise<MailResponse> {
+    return request<MailResponse>('GET', orgPath(orgId, '/mail'));
+  },
+
+  saveMail(orgId: string, body: MailSaveRequest): Promise<MailResponse> {
+    return request<MailResponse>('PUT', orgPath(orgId, '/mail'), body);
+  },
+
+  deleteMail(orgId: string): Promise<void> {
+    return request<void>('DELETE', orgPath(orgId, '/mail'));
+  },
+
+  testMail(orgId: string): Promise<MailTestResponse> {
+    return request<MailTestResponse>('POST', orgPath(orgId, '/mail/test'), {});
+  },
+
+  getDiscovery(orgId: string): Promise<DiscoveryResponse> {
+    return request<DiscoveryResponse>('GET', orgPath(orgId, '/discovery'));
+  },
+
+  saveDiscovery(orgId: string, body: DiscoverySaveRequest): Promise<DiscoveryResponse> {
+    return request<DiscoveryResponse>('PUT', orgPath(orgId, '/discovery'), body);
+  },
+
+  listDnc(orgId: string): Promise<DNCListResponse> {
+    return request<DNCListResponse>('GET', orgPath(orgId, '/dnc'));
+  },
+
+  addDnc(orgId: string, body: DNCCreateRequest): Promise<DNCResponse> {
+    return request<DNCResponse>('POST', orgPath(orgId, '/dnc'), body);
   },
 };
 
