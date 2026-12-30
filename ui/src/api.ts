@@ -575,6 +575,22 @@ export interface ImportResponse {
   report: ImportReport;
 }
 
+export interface PaymentImportReport {
+  rows: number;
+  recorded: number;
+  skipped: number;
+  errors?: string[];
+}
+
+export interface PaymentImportResponse {
+  report: PaymentImportReport;
+}
+
+export interface StripeImportResponse {
+  report: ImportReport;
+  invoices: number;
+}
+
 export interface AddContactRequest {
   kind: string;
   value: string;
@@ -802,6 +818,14 @@ export const api = {
 
   importInvoices(orgId: string, csv: string): Promise<ImportResponse> {
     return request<ImportResponse>('POST', orgPath(orgId, '/import/invoices'), csv, 'text/csv');
+  },
+
+  importPayments(orgId: string, csv: string): Promise<PaymentImportResponse> {
+    return request<PaymentImportResponse>('POST', orgPath(orgId, '/import/payments'), csv, 'text/csv');
+  },
+
+  importStripe(orgId: string): Promise<StripeImportResponse> {
+    return request<StripeImportResponse>('POST', orgPath(orgId, '/import/stripe'));
   },
 
   listContacts(orgId: string, debtorId: string): Promise<ContactListResponse> {
