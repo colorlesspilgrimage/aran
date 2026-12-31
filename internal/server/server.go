@@ -97,6 +97,7 @@ type Server struct {
 	providerFactory func(providers.Config) (providers.Gateway, error)
 	logger          *slog.Logger
 	authLimiter     *rateLimiter
+	verifyLimiter   *rateLimiter
 }
 
 // New builds the HTTP handler: /api routes, /ui static bundle, and session auth.
@@ -149,8 +150,9 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 		s.providerFactory = providers.New
 	}
 	s.authLimiter = newRateLimiter(5, time.Minute, s.now)
+	s.verifyLimiter = newRateLimiter(10, time.Minute, s.now)
 	s.routes()
-	return s.withAccessLog(s.mux), nil
+	return s.securityHeaders(s.withAccessLog(s.csrfGuard(s.mux))), nil
 }
 
 func (s *Server) nowTime() time.Time { return s.now().UTC() }
@@ -162,7 +164,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/health", s.handleHealth)
 
 	m.HandleFunc("POST /api/auth/request-code", s.rateLimitAuth(s.handleRequestCode))
-	m.HandleFunc("POST /api/auth/verify", s.handleVerify)
+	m.HandleFunc("POST /api/auth/verify", s.rateLimitVerify(s.handleVerify))
 	m.HandleFunc("POST /api/auth/logout", s.handleLogout)
 
 	m.HandleFunc("GET /api/me", s.handleMe)
