@@ -1,7 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import { tregModeLabel } from '../format';
+import { useOrgResource } from '../hooks/useOrgResource';
+import ResourceState, { ActionFeedback } from './ResourceState';
 
 interface DiscoverySectionProps {
   orgId: string;
@@ -10,10 +12,6 @@ interface DiscoverySectionProps {
 const MODES = ['end_user', 'own_token', 'platform'];
 
 export default function DiscoverySection({ orgId }: DiscoverySectionProps) {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
   const [mode, setMode] = useState('end_user');
   const [hasSecret, setHasSecret] = useState(false);
   const [token, setToken] = useState('');
@@ -22,28 +20,15 @@ export default function DiscoverySection({ orgId }: DiscoverySectionProps) {
   const [tregError, setTregError] = useState<string | null>(null);
   const [tregStatus, setTregStatus] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    api
-      .getDiscovery(orgId)
-      .then((discRes) => {
-        if (cancelled) return;
-        setMode(discRes.treg?.mode || 'end_user');
-        setHasSecret(Boolean(discRes.treg?.has_secret));
-        setToken('');
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, reloadKey]);
+  const resource = useOrgResource(
+    orgId,
+    () => api.getDiscovery(orgId),
+    (discRes) => {
+      setMode(discRes.treg?.mode || 'end_user');
+      setHasSecret(Boolean(discRes.treg?.has_secret));
+      setToken('');
+    },
+  );
 
   async function handleSaveTreg(e: FormEvent) {
     e.preventDefault();
@@ -81,44 +66,15 @@ export default function DiscoverySection({ orgId }: DiscoverySectionProps) {
         Discovery
       </h2>
 
-      {loading && (
-        <div aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading discovery settings…
-          </span>
-          <div aria-hidden="true">
-            <div className="skeleton skeleton-block" />
-          </div>
-        </div>
-      )}
+      <ResourceState
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        loadingLabel="Loading discovery settings…"
+      >
+        <ActionFeedback error={tregError} status={tregStatus} />
 
-      {!loading && loadError && (
-        <div className="alert" role="alert">
-          <p>{loadError}</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setReloadKey((key) => key + 1)}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {!loading && !loadError && (
-        <>
-          {tregError && (
-            <div className="alert" role="alert">
-              <p>{tregError}</p>
-            </div>
-          )}
-          {tregStatus && (
-            <p className="form-status" role="status">
-              {tregStatus}
-            </p>
-          )}
-
-          <form className="settings-form" onSubmit={handleSaveTreg} noValidate>
+        <form className="settings-form" onSubmit={handleSaveTreg} noValidate>
             <h3 className="sub-heading">treg lookup</h3>
             <p className="hint panel-hint">
               Used to find an email address or phone number when a case has no working contact.
@@ -182,8 +138,7 @@ export default function DiscoverySection({ orgId }: DiscoverySectionProps) {
               </button>
             </div>
           </form>
-        </>
-      )}
+      </ResourceState>
     </section>
   );
 }
