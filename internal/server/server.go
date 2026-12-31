@@ -468,43 +468,29 @@ func (s *Server) resolveOrg(r *http.Request, p principal, orgID types.ID, minRol
 	return repo, m, nil
 }
 
-func (s *Server) orgForRead(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
+func (s *Server) orgFor(w http.ResponseWriter, r *http.Request, minRole types.Role) (principal, store.OrgRepo, types.Membership, bool) {
 	p, ok := s.requireAuth(w, r)
 	if !ok {
 		return principal{}, nil, types.Membership{}, false
 	}
-	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), types.RoleViewer)
+	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), minRole)
 	if err != nil {
 		s.failOrgErr(w, err)
 		return principal{}, nil, types.Membership{}, false
 	}
 	return p, repo, m, true
+}
+
+func (s *Server) orgForRead(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
+	return s.orgFor(w, r, types.RoleViewer)
 }
 
 func (s *Server) orgForWrite(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
-	p, ok := s.requireAuth(w, r)
-	if !ok {
-		return principal{}, nil, types.Membership{}, false
-	}
-	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), types.RoleApprover)
-	if err != nil {
-		s.failOrgErr(w, err)
-		return principal{}, nil, types.Membership{}, false
-	}
-	return p, repo, m, true
+	return s.orgFor(w, r, types.RoleApprover)
 }
 
 func (s *Server) orgForOwner(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
-	p, ok := s.requireAuth(w, r)
-	if !ok {
-		return principal{}, nil, types.Membership{}, false
-	}
-	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), types.RoleOwner)
-	if err != nil {
-		s.failOrgErr(w, err)
-		return principal{}, nil, types.Membership{}, false
-	}
-	return p, repo, m, true
+	return s.orgFor(w, r, types.RoleOwner)
 }
 
 func (s *Server) failOrgErr(w http.ResponseWriter, err error) {

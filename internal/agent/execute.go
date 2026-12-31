@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/colorlesspilgrimage/aran/internal/domain"
+	"github.com/colorlesspilgrimage/aran/internal/format"
 	"github.com/colorlesspilgrimage/aran/internal/negotiate"
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
@@ -192,7 +193,7 @@ func (rc *runCtx) execSendMessage(p ActionProposal) (string, string, error) {
 			if rerr != nil {
 				return "error", fmt.Sprintf("render template %s: %v", templateID, rerr), nil
 			}
-			subject = reminderSubject(templateID, rc.inv)
+			subject = format.ReminderSubject(templateID, rc.inv)
 			body = rendered
 		} else if p.Draft != nil {
 			templateID = strings.TrimSpace(p.TemplateID)

@@ -8,6 +8,7 @@ import (
 
 	"github.com/colorlesspilgrimage/aran/internal/audit"
 	"github.com/colorlesspilgrimage/aran/internal/domain"
+	"github.com/colorlesspilgrimage/aran/internal/format"
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
 
@@ -55,7 +56,7 @@ func (e *Engine) processPTPs(ctx context.Context, now time.Time, rep *Report) {
 		if uerr := e.cfg.Repo.UpdatePTPState(ctx, ptp.ID, "broken"); uerr != nil {
 			rep.addErr(fmt.Sprintf("case %s: mark ptp broken: %v", c.ID, uerr))
 		}
-		note := fmt.Sprintf("PTP %s for %s due %s was broken on %s", ptp.ID, formatCents(ptp.AmountCents), ptp.DueDate, string(types.DateOf(now)))
+		note := fmt.Sprintf("PTP %s for %s due %s was broken on %s", ptp.ID, format.Cents(ptp.AmountCents), ptp.DueDate, string(types.DateOf(now)))
 		e.appendDebtorNote(ctx, c, ptp, note, now, rep)
 		// The broken PTP returns the case to past_due with no pre-scheduled
 		// next action; the next tick resumes outreach from the incremented rung.
