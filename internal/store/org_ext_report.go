@@ -45,9 +45,15 @@ func (o *Org) ListCasesDue(ctx context.Context, now time.Time, limit int) ([]typ
 		return nil, err
 	}
 	limit = defaultLimit(limit)
+	// Timestamps are RFC3339Nano with variable fractional digits, so string
+	// comparison against fmtTime(now) can misorder same-second values. Use a
+	// whole-second upper bound to let SQLite range-scan case_file_next, then
+	// apply the exact due check and limit in Go.
+	upper := fmtTime(now.UTC().Truncate(time.Second).Add(time.Second))
 	rows, err := o.db.QueryContext(ctx, `
 		SELECT `+caseCols+`, rowid FROM case_file
-		WHERE next_action_at IS NOT NULL AND state NOT IN `+terminalCaseStatesSQL)
+		WHERE next_action_at IS NOT NULL AND next_action_at < ? AND state NOT IN `+terminalCaseStatesSQL,
+		upper)
 	if err != nil {
 		return nil, fmt.Errorf("store: list cases due: %w", err)
 	}

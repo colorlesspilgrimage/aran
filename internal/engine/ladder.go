@@ -14,7 +14,7 @@ import (
 )
 
 func (e *Engine) sweepOverdue(ctx context.Context, pb playbook.Playbook, now time.Time, rep *Report) {
-	cases, err := e.cfg.Repo.ListCases(ctx, types.CaseFilter{States: nonTerminalStates(), Limit: 1000})
+	cases, err := e.cfg.Repo.ListCases(ctx, types.CaseFilter{States: []types.CaseState{types.StateOpen}, Limit: 1000})
 	if err != nil {
 		rep.addErr(fmt.Sprintf("list cases: %v", err))
 		return
@@ -82,7 +82,7 @@ func (e *Engine) sweepOverdueCase(ctx context.Context, pb playbook.Playbook, c t
 }
 
 func (e *Engine) runLadder(ctx context.Context, pb playbook.Playbook, now time.Time, actor string, rep *Report) {
-	cases, err := e.cfg.Repo.ListCases(ctx, types.CaseFilter{States: nonTerminalStates(), Limit: 1000})
+	cases, err := e.cfg.Repo.ListCases(ctx, types.CaseFilter{States: []types.CaseState{types.StatePastDue, types.StateInContact}, Limit: 1000})
 	if err != nil {
 		rep.addErr(fmt.Sprintf("list cases: %v", err))
 		return

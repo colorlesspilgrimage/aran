@@ -306,6 +306,27 @@ func (s *Server) handleListCases(w http.ResponseWriter, r *http.Request) {
 	if offset := parseIntQuery(r, "offset", 0); offset > 0 {
 		f.Offset = offset
 	}
+	if lister, ok := repo.(store.CaseSummaryLister); ok {
+		summaries, err := lister.ListCaseSummaries(r.Context(), f)
+		if err != nil {
+			s.fail(w, err)
+			return
+		}
+		items := make([]caseListItem, 0, len(summaries))
+		for _, sum := range summaries {
+			items = append(items, caseListItem{
+				Case:             sum.Case,
+				InvoiceNumber:    sum.InvoiceNumber,
+				DebtorName:       sum.DebtorName,
+				AmountCents:      sum.AmountCents,
+				OutstandingCents: sum.OutstandingCents,
+				Currency:         sum.Currency,
+				DueDate:          sum.DueDate,
+			})
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"cases": items})
+		return
+	}
 	cases, err := repo.ListCases(r.Context(), f)
 	if err != nil {
 		s.fail(w, err)
