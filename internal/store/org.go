@@ -110,40 +110,31 @@ func (o *Org) ListDebtors(ctx context.Context, limit, offset int) ([]types.Debto
 	if err := o.ready(); err != nil {
 		return nil, err
 	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = -1 // SQLite: no limit
+	}
 	rows, err := o.db.QueryContext(ctx,
-		`SELECT `+debtorCols+`, rowid FROM debtor`)
+		`SELECT `+debtorCols+` FROM debtor ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`,
+		limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("store: list debtors: %w", err)
 	}
 	defer rows.Close()
-	type item struct {
-		d     types.Debtor
-		rowid int64
-	}
-	var items []item
+	out := []types.Debtor{}
 	for rows.Next() {
-		var rowid int64
-		d, err := scanDebtor(rows, &rowid)
+		d, err := scanDebtor(rows)
 		if err != nil {
 			return nil, fmt.Errorf("store: scan debtor: %w", err)
 		}
-		items = append(items, item{d: d, rowid: rowid})
+		out = append(out, d)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if !a.d.CreatedAt.Equal(b.d.CreatedAt) {
-			return a.d.CreatedAt.After(b.d.CreatedAt)
-		}
-		return a.rowid > b.rowid
-	})
-	out := make([]types.Debtor, len(items))
-	for i := range items {
-		out[i] = items[i].d
-	}
-	return slicePage(out, offset, limit), nil
+	return out, nil
 }
 
 // --- Invoices ---
@@ -229,40 +220,31 @@ func (o *Org) ListInvoices(ctx context.Context, limit, offset int) ([]types.Invo
 	if err := o.ready(); err != nil {
 		return nil, err
 	}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 {
+		limit = -1 // SQLite: no limit
+	}
 	rows, err := o.db.QueryContext(ctx,
-		`SELECT `+invoiceCols+`, rowid FROM invoice`)
+		`SELECT `+invoiceCols+` FROM invoice ORDER BY created_at DESC, rowid DESC LIMIT ? OFFSET ?`,
+		limit, offset)
 	if err != nil {
 		return nil, fmt.Errorf("store: list invoices: %w", err)
 	}
 	defer rows.Close()
-	type item struct {
-		inv   types.Invoice
-		rowid int64
-	}
-	var items []item
+	out := []types.Invoice{}
 	for rows.Next() {
-		var rowid int64
-		inv, err := scanInvoice(rows, &rowid)
+		inv, err := scanInvoice(rows)
 		if err != nil {
 			return nil, fmt.Errorf("store: scan invoice: %w", err)
 		}
-		items = append(items, item{inv: inv, rowid: rowid})
+		out = append(out, inv)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if !a.inv.CreatedAt.Equal(b.inv.CreatedAt) {
-			return a.inv.CreatedAt.After(b.inv.CreatedAt)
-		}
-		return a.rowid > b.rowid
-	})
-	out := make([]types.Invoice, len(items))
-	for i := range items {
-		out[i] = items[i].inv
-	}
-	return slicePage(out, offset, limit), nil
+	return out, nil
 }
 
 // --- Cases ---
@@ -375,7 +357,7 @@ func (o *Org) ListCases(ctx context.Context, f types.CaseFilter) ([]types.Case, 
 	if err := o.ready(); err != nil {
 		return nil, err
 	}
-	q := `SELECT ` + caseCols + `, rowid FROM case_file`
+	q := `SELECT ` + caseCols + ` FROM case_file`
 	var args []any
 	if len(f.States) > 0 {
 		ph := make([]string, len(f.States))
@@ -385,43 +367,33 @@ func (o *Org) ListCases(ctx context.Context, f types.CaseFilter) ([]types.Case, 
 		}
 		q += ` WHERE state IN (` + strings.Join(ph, ",") + `)`
 	}
+	limit := f.Limit
+	if limit <= 0 {
+		limit = 50
+	}
+	offset := f.Offset
+	if offset < 0 {
+		offset = 0
+	}
+	q += ` ORDER BY opened_at DESC, rowid DESC LIMIT ? OFFSET ?`
+	args = append(args, limit, offset)
 	rows, err := o.db.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("store: list cases: %w", err)
 	}
 	defer rows.Close()
-	type item struct {
-		c     types.Case
-		rowid int64
-	}
-	var items []item
+	out := []types.Case{}
 	for rows.Next() {
-		var rowid int64
-		c, err := scanCase(rows, &rowid)
+		c, err := scanCase(rows)
 		if err != nil {
 			return nil, fmt.Errorf("store: scan case: %w", err)
 		}
-		items = append(items, item{c: c, rowid: rowid})
+		out = append(out, c)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
 	}
-	sort.SliceStable(items, func(i, j int) bool {
-		a, b := items[i], items[j]
-		if !a.c.OpenedAt.Equal(b.c.OpenedAt) {
-			return a.c.OpenedAt.After(b.c.OpenedAt)
-		}
-		return a.rowid > b.rowid
-	})
-	out := make([]types.Case, len(items))
-	for i := range items {
-		out[i] = items[i].c
-	}
-	limit := f.Limit
-	if limit <= 0 {
-		limit = 50
-	}
-	return slicePage(out, f.Offset, limit), nil
+	return out, nil
 }
 
 // --- Transitions + audit ---

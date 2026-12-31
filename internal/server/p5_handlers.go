@@ -255,10 +255,6 @@ func writeHTMLPage(w http.ResponseWriter, status int, title, message string) {
 func (s *Server) handleApprovalAct(w http.ResponseWriter, r *http.Request) {
 	signer, err := s.approvalSigner()
 	if err != nil {
-		if errors.Is(err, errApprovalLinksUnavailable) {
-			writeError(w, http.StatusServiceUnavailable, "approval_links_unavailable", "approval links are not configured")
-			return
-		}
 		failApprovalSigner(w, err)
 		return
 	}
@@ -402,14 +398,7 @@ func (s *Server) handleCreatePaymentLink(w http.ResponseWriter, r *http.Request)
 	}
 	client, err := payments.New(key)
 	if err != nil {
-		switch {
-		case errors.Is(err, payments.ErrNotConfigured):
-			writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
-		case errors.Is(err, payments.ErrNotImplemented):
-			writeError(w, http.StatusNotImplemented, "not_implemented", "payments are not implemented")
-		default:
-			s.fail(w, err)
-		}
+		s.failPaymentsErr(w, err)
 		return
 	}
 	link, err := client.CreatePaymentLink(ctx, payments.LinkInput{
@@ -421,14 +410,7 @@ func (s *Server) handleCreatePaymentLink(w http.ResponseWriter, r *http.Request)
 		SuccessURL:  strings.TrimSpace(req.SuccessURL),
 	})
 	if err != nil {
-		switch {
-		case errors.Is(err, payments.ErrNotConfigured):
-			writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
-		case errors.Is(err, payments.ErrNotImplemented):
-			writeError(w, http.StatusNotImplemented, "not_implemented", "payments are not implemented")
-		default:
-			s.fail(w, err)
-		}
+		s.failPaymentsErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, map[string]any{"link": link})
@@ -442,9 +424,8 @@ func (s *Server) handleStripeWebhook(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, err)
 		return
 	}
-	ext, ok := store.AsExt(repo)
+	ext, ok := s.requireExt(w, repo)
 	if !ok {
-		s.fail(w, store.ErrNotImplemented)
 		return
 	}
 	if r.ContentLength > maxBodyBytes {
@@ -569,26 +550,12 @@ func (s *Server) handleImportStripe(w http.ResponseWriter, r *http.Request) {
 	}
 	client, err := payments.New(key, opts...)
 	if err != nil {
-		switch {
-		case errors.Is(err, payments.ErrNotConfigured):
-			writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
-		case errors.Is(err, payments.ErrNotImplemented):
-			writeError(w, http.StatusNotImplemented, "not_implemented", "payments are not implemented")
-		default:
-			s.fail(w, err)
-		}
+		s.failPaymentsErr(w, err)
 		return
 	}
 	invoices, err := client.ListOpenInvoices(ctx)
 	if err != nil {
-		switch {
-		case errors.Is(err, payments.ErrNotConfigured):
-			writeError(w, http.StatusBadRequest, "stripe_not_configured", "Stripe is not configured for this organization")
-		case errors.Is(err, payments.ErrNotImplemented):
-			writeError(w, http.StatusNotImplemented, "not_implemented", "payments are not implemented")
-		default:
-			s.fail(w, err)
-		}
+		s.failPaymentsErr(w, err)
 		return
 	}
 

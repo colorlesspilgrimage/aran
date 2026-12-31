@@ -20,6 +20,8 @@ import (
 
 const maxCSVBytes = 4 << 20
 
+// requireExt returns the repo's extension interface, answering 501 when the
+// repository does not implement it.
 func (s *Server) requireExt(w http.ResponseWriter, repo store.OrgRepo) (store.OrgExt, bool) {
 	ext, ok := store.AsExt(repo)
 	if !ok {

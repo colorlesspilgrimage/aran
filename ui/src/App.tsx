@@ -1,20 +1,31 @@
-import { useCallback, useEffect, useState } from 'react';
+import { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { api } from './api';
 import type { MeResponse } from './api';
 import Login from './pages/Login';
-import OrgPicker from './pages/OrgPicker';
-import CreateOrg from './pages/CreateOrg';
-import Dashboard from './pages/Dashboard';
-import ReportsPage from './pages/Reports';
-import CaseList from './pages/CaseList';
-import CaseDetail from './pages/CaseDetail';
-import NewInvoice from './pages/NewInvoice';
-import ImportPage from './pages/Import';
-import SettingsPage from './pages/Settings';
-import AcceptInvite from './pages/AcceptInvite';
 import LedgerMark from './components/LedgerMark';
 import { roleLabel } from './format';
 import type { Org } from './api';
+
+const OrgPicker = lazy(() => import('./pages/OrgPicker'));
+const CreateOrg = lazy(() => import('./pages/CreateOrg'));
+const Dashboard = lazy(() => import('./pages/Dashboard'));
+const ReportsPage = lazy(() => import('./pages/Reports'));
+const CaseList = lazy(() => import('./pages/CaseList'));
+const CaseDetail = lazy(() => import('./pages/CaseDetail'));
+const NewInvoice = lazy(() => import('./pages/NewInvoice'));
+const ImportPage = lazy(() => import('./pages/Import'));
+const SettingsPage = lazy(() => import('./pages/Settings'));
+const AcceptInvite = lazy(() => import('./pages/AcceptInvite'));
+
+function RouteFallback() {
+  return (
+    <div className="page" aria-busy="true">
+      <span className="sr-only" role="status">
+        Loading page…
+      </span>
+    </div>
+  );
+}
 
 type NavName = 'dashboard' | 'reports' | 'cases' | 'import' | 'settings';
 
@@ -151,20 +162,22 @@ export default function App() {
 
   if (inviteToken) {
     return (
-      <AcceptInvite
-        token={inviteToken}
-        onAccepted={async (orgId) => {
-          clearInvite();
-          try {
-            const me = await api.me();
-            setSession(me);
-            setRoute({ name: 'dashboard', orgId });
-          } catch {
-            setRoute({ name: 'orgs' });
-          }
-        }}
-        onSkip={clearInvite}
-      />
+      <Suspense fallback={<RouteFallback />}>
+        <AcceptInvite
+          token={inviteToken}
+          onAccepted={async (orgId) => {
+            clearInvite();
+            try {
+              const me = await api.me();
+              setSession(me);
+              setRoute({ name: 'dashboard', orgId });
+            } catch {
+              setRoute({ name: 'orgs' });
+            }
+          }}
+          onSkip={clearInvite}
+        />
+      </Suspense>
     );
   }
 
@@ -252,60 +265,62 @@ export default function App() {
       </aside>
 
       <main className="workspace">
-        {route.name === 'orgs' && (
-          <OrgPicker
-            orgs={session.orgs}
-            onSelect={(id) => setRoute({ name: 'dashboard', orgId: id })}
-          />
-        )}
+        <Suspense fallback={<RouteFallback />}>
+          {route.name === 'orgs' && (
+            <OrgPicker
+              orgs={session.orgs}
+              onSelect={(id) => setRoute({ name: 'dashboard', orgId: id })}
+            />
+          )}
 
-        {route.name === 'create-org' && <CreateOrg onCreated={handleOrgCreated} />}
+          {route.name === 'create-org' && <CreateOrg onCreated={handleOrgCreated} />}
 
-        {route.name === 'dashboard' && (
-          <Dashboard
-            key={route.orgId}
-            orgId={route.orgId}
-            onOpenCase={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
-            onNewInvoice={() => setRoute({ name: 'new-invoice', orgId: route.orgId })}
-            onViewCases={() => setRoute({ name: 'cases', orgId: route.orgId })}
-            onOpenImport={() => setRoute({ name: 'import', orgId: route.orgId })}
-            onOpenSettings={() => setRoute({ name: 'settings', orgId: route.orgId })}
-            showOnboarding={freshOrgId === route.orgId}
-          />
-        )}
+          {route.name === 'dashboard' && (
+            <Dashboard
+              key={route.orgId}
+              orgId={route.orgId}
+              onOpenCase={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
+              onNewInvoice={() => setRoute({ name: 'new-invoice', orgId: route.orgId })}
+              onViewCases={() => setRoute({ name: 'cases', orgId: route.orgId })}
+              onOpenImport={() => setRoute({ name: 'import', orgId: route.orgId })}
+              onOpenSettings={() => setRoute({ name: 'settings', orgId: route.orgId })}
+              showOnboarding={freshOrgId === route.orgId}
+            />
+          )}
 
-        {route.name === 'reports' && <ReportsPage key={route.orgId} orgId={route.orgId} />}
+          {route.name === 'reports' && <ReportsPage key={route.orgId} orgId={route.orgId} />}
 
-        {route.name === 'cases' && (
-          <CaseList
-            key={route.orgId}
-            orgId={route.orgId}
-            onOpenCase={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
-            onNewInvoice={() => setRoute({ name: 'new-invoice', orgId: route.orgId })}
-          />
-        )}
+          {route.name === 'cases' && (
+            <CaseList
+              key={route.orgId}
+              orgId={route.orgId}
+              onOpenCase={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
+              onNewInvoice={() => setRoute({ name: 'new-invoice', orgId: route.orgId })}
+            />
+          )}
 
-        {route.name === 'case' && (
-          <CaseDetail
-            key={`${route.orgId}:${route.caseId}`}
-            orgId={route.orgId}
-            caseId={route.caseId}
-            onBack={() => setRoute({ name: 'cases', orgId: route.orgId })}
-          />
-        )}
+          {route.name === 'case' && (
+            <CaseDetail
+              key={`${route.orgId}:${route.caseId}`}
+              orgId={route.orgId}
+              caseId={route.caseId}
+              onBack={() => setRoute({ name: 'cases', orgId: route.orgId })}
+            />
+          )}
 
-        {route.name === 'new-invoice' && (
-          <NewInvoice
-            key={route.orgId}
-            orgId={route.orgId}
-            onCreated={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
-            onCancel={() => setRoute({ name: 'cases', orgId: route.orgId })}
-          />
-        )}
+          {route.name === 'new-invoice' && (
+            <NewInvoice
+              key={route.orgId}
+              orgId={route.orgId}
+              onCreated={(caseId) => setRoute({ name: 'case', orgId: route.orgId, caseId })}
+              onCancel={() => setRoute({ name: 'cases', orgId: route.orgId })}
+            />
+          )}
 
-        {route.name === 'import' && <ImportPage key={route.orgId} orgId={route.orgId} />}
+          {route.name === 'import' && <ImportPage key={route.orgId} orgId={route.orgId} />}
 
-        {route.name === 'settings' && <SettingsPage key={route.orgId} orgId={route.orgId} />}
+          {route.name === 'settings' && <SettingsPage key={route.orgId} orgId={route.orgId} />}
+        </Suspense>
       </main>
     </div>
   );

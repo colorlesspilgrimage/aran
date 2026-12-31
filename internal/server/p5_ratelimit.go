@@ -10,7 +10,7 @@ import (
 )
 
 // rateLimiter is a small in-memory token-bucket limiter keyed by client IP.
-// It is used only for the auth request-code endpoint.
+// Separate limiters guard the auth request-code and verify endpoints.
 type rateLimiter struct {
 	mu       sync.Mutex
 	buckets  map[string]*rateBucket
@@ -80,8 +80,16 @@ func clientIP(r *http.Request) string {
 }
 
 func (s *Server) rateLimitAuth(next http.HandlerFunc) http.HandlerFunc {
+	return s.rateLimitWith(s.authLimiter, next)
+}
+
+func (s *Server) rateLimitVerify(next http.HandlerFunc) http.HandlerFunc {
+	return s.rateLimitWith(s.verifyLimiter, next)
+}
+
+func (s *Server) rateLimitWith(limiter *rateLimiter, next http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		if !s.authLimiter.allow(clientIP(r)) {
+		if !limiter.allow(clientIP(r)) {
 			writeError(w, http.StatusTooManyRequests, "rate_limited", "too many requests; try again later")
 			return
 		}

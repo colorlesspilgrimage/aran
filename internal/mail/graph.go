@@ -27,15 +27,10 @@ const defaultGraphTokenURL = "https://login.microsoftonline.com/common/oauth2/v2
 //   - application: client_id + client_secret + tenant_id (no refresh_token)
 //     uses client_credentials and acts on /users/{address}/...
 type graphSecret struct {
-	TenantID     string       `json:"tenant_id"`
-	ClientID     string       `json:"client_id"`
-	ClientSecret string       `json:"client_secret"`
-	RefreshToken string       `json:"refresh_token"`
-	AccessToken  string       `json:"access_token"`
-	Expiry       flexibleTime `json:"expiry"`
-	TokenURL     string       `json:"token_url"`
-	BaseURL      string       `json:"base_url"`
-	Scope        string       `json:"scope"`
+	oauthTokenSecret
+	TenantID string `json:"tenant_id"`
+	BaseURL  string `json:"base_url"`
+	Scope    string `json:"scope"`
 }
 
 // graphClient is a tiny Microsoft Graph client with token refresh.
@@ -128,38 +123,15 @@ func (g *graphClient) token(ctx context.Context) (string, error) {
 	if g.sec.ClientSecret != "" {
 		form.Set("client_secret", g.sec.ClientSecret)
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, g.tokenURL, strings.NewReader(form.Encode()))
+	tok, err := postOAuthToken(ctx, g.httpClient, "graph", g.tokenURL, form)
 	if err != nil {
 		return "", err
-	}
-	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	resp, err := g.httpClient.Do(req)
-	if err != nil {
-		return "", fmt.Errorf("graph: token request: %w", err)
-	}
-	defer resp.Body.Close()
-	body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-	if resp.StatusCode/100 != 2 {
-		return "", fmt.Errorf("graph: token endpoint %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
-	}
-	var tok struct {
-		AccessToken  string `json:"access_token"`
-		RefreshToken string `json:"refresh_token"`
-		ExpiresIn    int    `json:"expires_in"`
-	}
-	if err := json.Unmarshal(body, &tok); err != nil {
-		return "", fmt.Errorf("graph: decode token: %w", err)
-	}
-	if tok.AccessToken == "" {
-		return "", errors.New("graph: token endpoint returned no access_token")
 	}
 	g.access = tok.AccessToken
 	if tok.RefreshToken != "" {
 		g.sec.RefreshToken = tok.RefreshToken
 	}
-	if tok.ExpiresIn > 0 {
-		g.expiry = time.Now().Add(time.Duration(tok.ExpiresIn) * time.Second)
-	}
+	g.expiry = tokenExpiry(g.expiry, tok.ExpiresIn)
 	return g.access, nil
 }
 

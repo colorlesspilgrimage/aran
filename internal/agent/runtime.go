@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colorlesspilgrimage/aran/internal/format"
 	"github.com/colorlesspilgrimage/aran/internal/playbook"
 	"github.com/colorlesspilgrimage/aran/internal/prompts"
 	"github.com/colorlesspilgrimage/aran/internal/providers"
@@ -222,7 +223,7 @@ func (r *Runtime) loadPlaybook(ctx context.Context) (playbook.Playbook, error) {
 // --- Template-only mode ---
 
 func (rc *runCtx) runTemplateOnly() (RunResult, error) {
-	days := daysPastDue(rc.inv.DueDate, rc.now)
+	days := format.DaysPastDue(rc.inv.DueDate, rc.now)
 	rung, ok := rc.pb.NextRung(days, rc.c.Rung)
 	if !ok {
 		return rc.result("wait", "no rung due"), nil
@@ -239,7 +240,7 @@ func (rc *runCtx) runTemplateOnly() (RunResult, error) {
 	if err != nil {
 		return rc.result("error", fmt.Sprintf("render template %s: %v", resolvedID, err)), nil
 	}
-	subject := reminderSubject(resolvedID, rc.inv)
+	subject := format.ReminderSubject(resolvedID, rc.inv)
 
 	fw, err := rc.firewallInput(subject, body, slots, contact, 0)
 	if err != nil {
@@ -294,7 +295,7 @@ func (rc *runCtx) runTemplateOnly() (RunResult, error) {
 
 	rc.c.Rung = rung.Level
 	if next, ok := rc.pb.RungAt(rung.Level + 1); ok {
-		t := nextStepTime(rc.pb.ReminderDay(rc.inv.DueDate, next), rc.now)
+		t := format.NextStepTime(rc.pb.ReminderDay(rc.inv.DueDate, next), rc.now)
 		rc.c.NextActionAt = &t
 		rc.c.NextActionKind = "reminder_" + next.Template
 	} else {
@@ -483,7 +484,7 @@ func (rc *runCtx) classifyInbound(msg *types.Message) error {
 		"creditor_name":      rc.creditorName(),
 		"debtor_name":        rc.debtorName(),
 		"invoice_number":     rc.invoiceNumber(),
-		"amount_outstanding": formatCents(rc.inv.OutstandingCents()),
+		"amount_outstanding": format.Cents(rc.inv.OutstandingCents()),
 		"due_date":           string(rc.inv.DueDate),
 		"case_state":         string(rc.c.State),
 		"from":               rc.primaryEmail(),
@@ -562,10 +563,10 @@ func (rc *runCtx) planNextAction() (ActionProposal, error) {
 		"debtor_name":        rc.debtorName(),
 		"debtor_kind":        string(rc.debtor.Kind),
 		"invoice_number":     rc.invoiceNumber(),
-		"amount_outstanding": formatCents(rc.inv.OutstandingCents()),
-		"amount_total":       formatCents(rc.inv.AmountCents),
+		"amount_outstanding": format.Cents(rc.inv.OutstandingCents()),
+		"amount_total":       format.Cents(rc.inv.AmountCents),
 		"due_date":           string(rc.inv.DueDate),
-		"days_past_due":      strconv.Itoa(daysPastDue(rc.inv.DueDate, rc.now)),
+		"days_past_due":      strconv.Itoa(format.DaysPastDue(rc.inv.DueDate, rc.now)),
 		"autonomy":           string(rc.autonomy),
 		"contacts":           rc.contactsSummary(),
 		"mandate":            rc.mandateSummary(),
@@ -778,7 +779,7 @@ func (rc *runCtx) historySummary() string {
 	}
 	if rc.hasPTP {
 		lines = append(lines, fmt.Sprintf("- open_ptp amount=%s due=%s state=%s",
-			formatCents(rc.ptp.AmountCents), rc.ptp.DueDate, rc.ptp.State))
+			format.Cents(rc.ptp.AmountCents), rc.ptp.DueDate, rc.ptp.State))
 	}
 	for _, a := range rc.approvals {
 		lines = append(lines, fmt.Sprintf("- pending_approval kind=%s created=%s",

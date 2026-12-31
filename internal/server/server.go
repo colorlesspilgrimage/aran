@@ -97,6 +97,7 @@ type Server struct {
 	providerFactory func(providers.Config) (providers.Gateway, error)
 	logger          *slog.Logger
 	authLimiter     *rateLimiter
+	verifyLimiter   *rateLimiter
 }
 
 // New builds the HTTP handler: /api routes, /ui static bundle, and session auth.
@@ -149,8 +150,9 @@ func NewWithDeps(cfg Config, ctrl store.ControlRepo, opener store.Opener) (http.
 		s.providerFactory = providers.New
 	}
 	s.authLimiter = newRateLimiter(5, time.Minute, s.now)
+	s.verifyLimiter = newRateLimiter(10, time.Minute, s.now)
 	s.routes()
-	return s.withAccessLog(s.mux), nil
+	return s.securityHeaders(s.withAccessLog(s.csrfGuard(s.mux))), nil
 }
 
 func (s *Server) nowTime() time.Time { return s.now().UTC() }
@@ -162,7 +164,7 @@ func (s *Server) routes() {
 	m.HandleFunc("GET /api/health", s.handleHealth)
 
 	m.HandleFunc("POST /api/auth/request-code", s.rateLimitAuth(s.handleRequestCode))
-	m.HandleFunc("POST /api/auth/verify", s.handleVerify)
+	m.HandleFunc("POST /api/auth/verify", s.rateLimitVerify(s.handleVerify))
 	m.HandleFunc("POST /api/auth/logout", s.handleLogout)
 
 	m.HandleFunc("GET /api/me", s.handleMe)
@@ -468,43 +470,29 @@ func (s *Server) resolveOrg(r *http.Request, p principal, orgID types.ID, minRol
 	return repo, m, nil
 }
 
-func (s *Server) orgForRead(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
+func (s *Server) orgFor(w http.ResponseWriter, r *http.Request, minRole types.Role) (principal, store.OrgRepo, types.Membership, bool) {
 	p, ok := s.requireAuth(w, r)
 	if !ok {
 		return principal{}, nil, types.Membership{}, false
 	}
-	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), types.RoleViewer)
+	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), minRole)
 	if err != nil {
 		s.failOrgErr(w, err)
 		return principal{}, nil, types.Membership{}, false
 	}
 	return p, repo, m, true
+}
+
+func (s *Server) orgForRead(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
+	return s.orgFor(w, r, types.RoleViewer)
 }
 
 func (s *Server) orgForWrite(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
-	p, ok := s.requireAuth(w, r)
-	if !ok {
-		return principal{}, nil, types.Membership{}, false
-	}
-	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), types.RoleApprover)
-	if err != nil {
-		s.failOrgErr(w, err)
-		return principal{}, nil, types.Membership{}, false
-	}
-	return p, repo, m, true
+	return s.orgFor(w, r, types.RoleApprover)
 }
 
 func (s *Server) orgForOwner(w http.ResponseWriter, r *http.Request) (principal, store.OrgRepo, types.Membership, bool) {
-	p, ok := s.requireAuth(w, r)
-	if !ok {
-		return principal{}, nil, types.Membership{}, false
-	}
-	repo, m, err := s.resolveOrg(r, p, types.ID(r.PathValue("org")), types.RoleOwner)
-	if err != nil {
-		s.failOrgErr(w, err)
-		return principal{}, nil, types.Membership{}, false
-	}
-	return p, repo, m, true
+	return s.orgFor(w, r, types.RoleOwner)
 }
 
 func (s *Server) failOrgErr(w http.ResponseWriter, err error) {

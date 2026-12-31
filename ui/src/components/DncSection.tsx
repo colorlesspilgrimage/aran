@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import type { DNCEntry } from '../api';
 import { dncReasonLabel, dncScopeLabel, formatDate } from '../format';
+import { useOrgResource } from '../hooks/useOrgResource';
+import ResourceState, { ActionFeedback } from './ResourceState';
 
 interface DncSectionProps {
   orgId: string;
@@ -12,11 +14,12 @@ const SCOPES = ['email', 'phone', 'person', 'domain'];
 const REASONS = ['opt_out', 'treg_451', 'human', 'complaint'];
 
 export default function DncSection({ orgId }: DncSectionProps) {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
+  const resource = useOrgResource<DNCEntry[]>(
+    orgId,
+    () => api.listDnc(orgId).then((res) => res.entries ?? []),
+  );
+  const entries = resource.data ?? [];
 
-  const [entries, setEntries] = useState<DNCEntry[]>([]);
   const [scope, setScope] = useState('email');
   const [valueNorm, setValueNorm] = useState('');
   const [reason, setReason] = useState('opt_out');
@@ -24,27 +27,6 @@ export default function DncSection({ orgId }: DncSectionProps) {
   const [dncBusy, setDncBusy] = useState(false);
   const [dncError, setDncError] = useState<string | null>(null);
   const [dncStatus, setDncStatus] = useState<string | null>(null);
-
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    api
-      .listDnc(orgId)
-      .then((res) => {
-        if (cancelled) return;
-        setEntries(res.entries ?? []);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, reloadKey]);
 
   async function handleAddDnc(e: FormEvent) {
     e.preventDefault();
@@ -67,9 +49,9 @@ export default function DncSection({ orgId }: DncSectionProps) {
         reason,
       });
       const entry = res.entry;
-      setEntries((prev) => [
+      resource.setData((prev) => [
         entry,
-        ...prev.filter(
+        ...(prev ?? []).filter(
           (item) => !(item.scope === entry.scope && item.value_norm === entry.value_norm),
         ),
       ]);
@@ -91,43 +73,14 @@ export default function DncSection({ orgId }: DncSectionProps) {
         Blocked addresses, numbers, people, and domains are never contacted.
       </p>
 
-      {loading && (
-        <div aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading do-not-contact list…
-          </span>
-          <div aria-hidden="true">
-            <div className="skeleton skeleton-block" />
-          </div>
-        </div>
-      )}
-
-      {!loading && loadError && (
-        <div className="alert" role="alert">
-          <p>{loadError}</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setReloadKey((key) => key + 1)}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {!loading && !loadError && (
-        <>
-          {dncError && (
-            <div className="alert" role="alert">
-              <p>{dncError}</p>
-            </div>
-          )}
-          {dncStatus && (
-            <p className="form-status" role="status">
-              {dncStatus}
-            </p>
-          )}
-          {entries.length === 0 ? (
+      <ResourceState
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        loadingLabel="Loading do-not-contact list…"
+      >
+        <ActionFeedback error={dncError} status={dncStatus} />
+        {entries.length === 0 ? (
             <p className="empty-inline">
               No blocked contacts yet. Add an address or number to stop outreach to it.
             </p>
@@ -224,8 +177,7 @@ export default function DncSection({ orgId }: DncSectionProps) {
               </button>
             </div>
           </form>
-        </>
-      )}
+      </ResourceState>
     </section>
   );
 }

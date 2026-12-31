@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import type { MailConfig } from '../api';
 import { mailKindLabel } from '../format';
+import { useOrgResource } from '../hooks/useOrgResource';
+import ResourceState, { ActionFeedback } from './ResourceState';
 import Badge from './Badge';
 
 interface MailboxSectionProps {
@@ -21,10 +23,6 @@ function metaToText(meta: unknown): string {
 }
 
 export default function MailboxSection({ orgId }: MailboxSectionProps) {
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
   const [configured, setConfigured] = useState(false);
   const [hasSecret, setHasSecret] = useState(false);
   const [kind, setKind] = useState('smtp');
@@ -46,26 +44,11 @@ export default function MailboxSection({ orgId }: MailboxSectionProps) {
     setSecret('');
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    api
-      .getMail(orgId)
-      .then((res) => {
-        if (cancelled) return;
-        applyMail(res.mail ?? null);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, reloadKey]);
+  const resource = useOrgResource(
+    orgId,
+    () => api.getMail(orgId),
+    (res) => applyMail(res.mail ?? null),
+  );
 
   function clearError(key: string) {
     setErrors((prev) => (prev[key] ? { ...prev, [key]: '' } : prev));
@@ -166,51 +149,22 @@ export default function MailboxSection({ orgId }: MailboxSectionProps) {
         <h2 className="panel-title" id="mailbox-heading">
           Mailbox
         </h2>
-        {!loading && !loadError && (
+        {!resource.loading && !resource.error && (
           <Badge tone={configured ? (hasSecret ? 'good' : 'attention') : 'neutral'}>
             {configured ? (hasSecret ? 'Secret saved' : 'No secret') : 'Not set'}
           </Badge>
         )}
       </div>
 
-      {loading && (
-        <div aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading mailbox…
-          </span>
-          <div aria-hidden="true">
-            <div className="skeleton skeleton-block" />
-          </div>
-        </div>
-      )}
+      <ResourceState
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        loadingLabel="Loading mailbox…"
+      >
+        <ActionFeedback error={error} status={status} />
 
-      {!loading && loadError && (
-        <div className="alert" role="alert">
-          <p>{loadError}</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setReloadKey((key) => key + 1)}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {!loading && !loadError && (
-        <>
-          {error && (
-            <div className="alert" role="alert">
-              <p>{error}</p>
-            </div>
-          )}
-          {status && (
-            <p className="form-status" role="status">
-              {status}
-            </p>
-          )}
-
-          <form className="settings-form" onSubmit={handleSave} noValidate>
+        <form className="settings-form" onSubmit={handleSave} noValidate>
             <p className="hint panel-hint">
               Outbound reminders and replies are sent through this mailbox. Inbound replies are read
               from it.
@@ -346,8 +300,7 @@ export default function MailboxSection({ orgId }: MailboxSectionProps) {
               )}
             </div>
           </form>
-        </>
-      )}
+      </ResourceState>
     </section>
   );
 }

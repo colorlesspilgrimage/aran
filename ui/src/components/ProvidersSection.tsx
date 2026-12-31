@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { api, errorMessage } from '../api';
 import type { ProviderRow } from '../api';
 import { formatDate, providerKindLabel } from '../format';
+import { useOrgResource } from '../hooks/useOrgResource';
+import ResourceState, { ActionFeedback } from './ResourceState';
 import Badge from './Badge';
 
 interface ProvidersSectionProps {
@@ -16,12 +18,6 @@ function isOAuthKind(kind: string): boolean {
 }
 
 export default function ProvidersSection({ orgId }: ProvidersSectionProps) {
-  const [providers, setProviders] = useState<ProviderRow[]>([]);
-  const [notice, setNotice] = useState('');
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
   const [formOpen, setFormOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState('');
@@ -37,26 +33,21 @@ export default function ProvidersSection({ orgId }: ProvidersSectionProps) {
   const [error, setError] = useState<string | null>(null);
   const [status, setStatus] = useState<string | null>(null);
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setLoadError(null);
-    Promise.all([api.listProviders(orgId), api.getProviderNotice(orgId)])
-      .then(([listRes, noticeRes]) => {
-        if (cancelled) return;
-        setProviders(listRes.providers ?? []);
-        setNotice(noticeRes.subscription_oauth_warning ?? '');
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setLoadError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, reloadKey]);
+  const resource = useOrgResource(
+    orgId,
+    async () => {
+      const [listRes, noticeRes] = await Promise.all([
+        api.listProviders(orgId),
+        api.getProviderNotice(orgId),
+      ]);
+      return {
+        providers: listRes.providers ?? [],
+        notice: noticeRes.subscription_oauth_warning ?? '',
+      };
+    },
+  );
+  const providers = resource.data?.providers ?? [];
+  const notice = resource.data?.notice ?? '';
 
   function resetForm() {
     setName('');
@@ -125,9 +116,12 @@ export default function ProvidersSection({ orgId }: ProvidersSectionProps) {
         tos_ack: tosAck,
       });
       const saved = res.provider;
-      setProviders((prev) => {
-        const rest = prev.filter((p) => p.provider !== saved.provider);
-        return [...rest, saved].sort((a, b) => a.provider.localeCompare(b.provider));
+      resource.setData((prev) => {
+        const rest = (prev?.providers ?? []).filter((p) => p.provider !== saved.provider);
+        return {
+          notice: prev?.notice ?? '',
+          providers: [...rest, saved].sort((a, b) => a.provider.localeCompare(b.provider)),
+        };
       });
       setApiKey('');
       setFormOpen(false);
@@ -164,7 +158,11 @@ export default function ProvidersSection({ orgId }: ProvidersSectionProps) {
     setStatus(null);
     try {
       await api.deleteProvider(orgId, p.provider);
-      setProviders((prev) => prev.filter((item) => item.provider !== p.provider));
+      resource.setData((prev) =>
+        prev
+          ? { ...prev, providers: prev.providers.filter((item) => item.provider !== p.provider) }
+          : prev,
+      );
       if (editing === p.provider) {
         setFormOpen(false);
         setEditing(null);
@@ -186,51 +184,22 @@ export default function ProvidersSection({ orgId }: ProvidersSectionProps) {
         <h2 className="panel-title" id="providers-heading">
           AI providers
         </h2>
-        {!loading && !loadError && !formOpen && (
+        {!resource.loading && !resource.error && !formOpen && (
           <button type="button" className="btn btn-secondary" onClick={startAdd}>
             Add provider
           </button>
         )}
       </div>
 
-      {loading && (
-        <div aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading providers…
-          </span>
-          <div aria-hidden="true">
-            <div className="skeleton skeleton-block" />
-          </div>
-        </div>
-      )}
+      <ResourceState
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        loadingLabel="Loading providers…"
+      >
+        <ActionFeedback error={error} status={status} />
 
-      {!loading && loadError && (
-        <div className="alert" role="alert">
-          <p>{loadError}</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setReloadKey((key) => key + 1)}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {!loading && !loadError && (
-        <>
-          {error && (
-            <div className="alert" role="alert">
-              <p>{error}</p>
-            </div>
-          )}
-          {status && (
-            <p className="form-status" role="status">
-              {status}
-            </p>
-          )}
-
-          {providers.length === 0 ? (
+        {providers.length === 0 ? (
             <p className="empty-inline">
               No AI providers yet. Add one so the agent can classify replies, draft messages, and
               negotiate.
@@ -479,8 +448,7 @@ export default function ProvidersSection({ orgId }: ProvidersSectionProps) {
               </div>
             </form>
           )}
-        </>
-      )}
+      </ResourceState>
     </section>
   );
 }
