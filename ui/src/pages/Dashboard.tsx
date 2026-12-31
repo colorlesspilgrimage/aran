@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { api, errorMessage } from '../api';
 import type { AgingBucket, CaseRow, Metrics } from '../api';
 import {
@@ -79,9 +79,13 @@ export default function Dashboard({
     }
   }
 
-  const recent = [...cases]
-    .sort((a, b) => (a.opened_at < b.opened_at ? 1 : a.opened_at > b.opened_at ? -1 : 0))
-    .slice(0, RECENT_LIMIT);
+  const recent = useMemo(
+    () =>
+      [...cases]
+        .sort((a, b) => (a.opened_at < b.opened_at ? 1 : a.opened_at > b.opened_at ? -1 : 0))
+        .slice(0, RECENT_LIMIT),
+    [cases],
+  );
 
   return (
     <div className="page">

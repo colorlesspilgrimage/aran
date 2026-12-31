@@ -1,9 +1,11 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { api, errorMessage } from '../api';
 import type { Playbook, Settings } from '../api';
 import { autonomyLabel, toneLabel } from '../format';
+import { useOrgResource } from '../hooks/useOrgResource';
 import Badge from '../components/Badge';
+import ResourceState, { ActionFeedback } from '../components/ResourceState';
 import ProvidersSection from '../components/ProvidersSection';
 import MailboxSection from '../components/MailboxSection';
 import DiscoverySection from '../components/DiscoverySection';
@@ -144,9 +146,6 @@ function fromFormState(form: PlaybookFormState, base: Playbook): Playbook {
 }
 
 export default function SettingsPage({ orgId }: SettingsPageProps) {
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [reloadKey, setReloadKey] = useState(0);
   const [tab, setTab] = useState<TabId>('org');
 
   const [settings, setSettings] = useState<Settings>({});
@@ -208,28 +207,16 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
     }
   }
 
-  useEffect(() => {
-    let cancelled = false;
-    setLoading(true);
-    setError(null);
-    Promise.all([api.getSettings(orgId), api.getPlaybook(orgId)])
-      .then(([settingsRes, pbRes]) => {
-        if (cancelled) return;
-        applyOrgSettings(settingsRes.settings ?? {});
-        setPlaybook(pbRes.playbook);
-        setForm(toFormState(pbRes.playbook));
-        setPackReviewed(pbRes.pack_reviewed === true);
-      })
-      .catch((err: unknown) => {
-        if (!cancelled) setError(errorMessage(err));
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [orgId, reloadKey]);
+  const resource = useOrgResource(
+    orgId,
+    () => Promise.all([api.getSettings(orgId), api.getPlaybook(orgId)]),
+    ([settingsRes, pbRes]) => {
+      applyOrgSettings(settingsRes.settings ?? {});
+      setPlaybook(pbRes.playbook);
+      setForm(toFormState(pbRes.playbook));
+      setPackReviewed(pbRes.pack_reviewed === true);
+    },
+  );
 
   function updateForm(patch: Partial<PlaybookFormState>) {
     setForm((prev) => (prev ? { ...prev, ...patch } : prev));
@@ -406,33 +393,14 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
         </div>
       </div>
 
-      {loading && (
-        <div aria-busy="true">
-          <span className="sr-only" role="status">
-            Loading settings…
-          </span>
-          <div className="panel panel-pad" aria-hidden="true">
-            <div className="skeleton skeleton-title" />
-            <div className="skeleton skeleton-block" />
-            <div className="skeleton skeleton-block" />
-          </div>
-        </div>
-      )}
-
-      {!loading && error && (
-        <div className="alert" role="alert">
-          <p>{error}</p>
-          <button
-            type="button"
-            className="btn btn-secondary"
-            onClick={() => setReloadKey((key) => key + 1)}
-          >
-            Try again
-          </button>
-        </div>
-      )}
-
-      {!loading && !error && form && playbook && (
+      <ResourceState
+        loading={resource.loading}
+        error={resource.error}
+        onRetry={resource.reload}
+        loadingLabel="Loading settings…"
+        skeleton="settings"
+      >
+        {form && playbook && (
         <div className="settings-layout">
           <div className="tabs" role="tablist" aria-label="Settings sections">
             {TABS.map((t) => (
@@ -455,16 +423,11 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
 
           {tab === 'org' && (
             <div role="tabpanel" id="panel-org" aria-labelledby="tab-org">
-              {orgError && (
-                <div className="alert" role="alert">
-                  <p>{orgError}</p>
-                </div>
-              )}
-              {orgStatus && (
-                <p className="form-status form-status-panel" role="status">
-                  {orgStatus}
-                </p>
-              )}
+              <ActionFeedback
+                error={orgError}
+                status={orgStatus}
+                statusClassName="form-status form-status-panel"
+              />
               <form
                 className="panel panel-pad settings-form"
                 onSubmit={handleSaveOrg}
@@ -558,16 +521,11 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
                   </p>
                 </div>
               )}
-              {pbError && (
-                <div className="alert" role="alert">
-                  <p>{pbError}</p>
-                </div>
-              )}
-              {pbStatus && (
-                <p className="form-status form-status-panel" role="status">
-                  {pbStatus}
-                </p>
-              )}
+              <ActionFeedback
+                error={pbError}
+                status={pbStatus}
+                statusClassName="form-status form-status-panel"
+              />
               <form
                 className="panel panel-pad settings-form"
                 onSubmit={handleSavePlaybook}
@@ -926,16 +884,11 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
 
           {tab === 'automation' && (
             <div role="tabpanel" id="panel-automation" aria-labelledby="tab-automation">
-              {pbError && (
-                <div className="alert" role="alert">
-                  <p>{pbError}</p>
-                </div>
-              )}
-              {pbStatus && (
-                <p className="form-status form-status-panel" role="status">
-                  {pbStatus}
-                </p>
-              )}
+              <ActionFeedback
+                error={pbError}
+                status={pbStatus}
+                statusClassName="form-status form-status-panel"
+              />
               <form
                 className="panel panel-pad settings-form"
                 onSubmit={handleSavePlaybook}
@@ -1021,16 +974,7 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
                   Emergency stop. While paused, no message leaves the outbox and nothing is
                   emailed to debtors; queued messages wait until you resume.
                 </p>
-                {sendingError && (
-                  <div className="alert" role="alert">
-                    <p>{sendingError}</p>
-                  </div>
-                )}
-                {sendingStatus && (
-                  <p className="form-status" role="status">
-                    {sendingStatus}
-                  </p>
-                )}
+                <ActionFeedback error={sendingError} status={sendingStatus} />
                 <div className="field-check">
                   <input
                     id="sending-paused"
@@ -1061,16 +1005,7 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
                   Used to create payment links for debtors. Saved values are stored encrypted and
                   never shown again.
                 </p>
-                {stripeError && (
-                  <div className="alert" role="alert">
-                    <p>{stripeError}</p>
-                  </div>
-                )}
-                {stripeStatus && (
-                  <p className="form-status" role="status">
-                    {stripeStatus}
-                  </p>
-                )}
+                <ActionFeedback error={stripeError} status={stripeStatus} />
                 <div className="field">
                   <div className="field-head">
                     <label htmlFor="stripe-secret-key">Stripe secret key</label>
@@ -1156,7 +1091,8 @@ export default function SettingsPage({ orgId }: SettingsPageProps) {
             </div>
           )}
         </div>
-      )}
+        )}
+      </ResourceState>
     </div>
   );
 }
