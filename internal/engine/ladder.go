@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/colorlesspilgrimage/aran/internal/domain"
+	"github.com/colorlesspilgrimage/aran/internal/format"
 	"github.com/colorlesspilgrimage/aran/internal/legal"
 	"github.com/colorlesspilgrimage/aran/internal/playbook"
 	"github.com/colorlesspilgrimage/aran/internal/types"
@@ -61,13 +62,13 @@ func (e *Engine) sweepOverdueCase(ctx context.Context, pb playbook.Playbook, c t
 		return nil
 	}
 	rep.Overdue++
-	days := daysPastDue(inv.DueDate, now)
+	days := format.DaysPastDue(inv.DueDate, now)
 	if rung, ok := pb.NextRung(days, updated.Rung); ok {
 		t := pb.ReminderDay(inv.DueDate, rung)
 		if updated.Rung > 0 || !t.After(now) {
 			// First rung when the case has never been chased goes out in this
 			// pass; later steps keep the one-step-per-day catch-up rule.
-			t = nextStepTime(t, now)
+			t = format.NextStepTime(t, now)
 			if updated.Rung == 0 {
 				t = now
 			}
@@ -102,7 +103,7 @@ func (e *Engine) processLadderCase(ctx context.Context, pb playbook.Playbook, c 
 	if err != nil {
 		return fmt.Errorf("get invoice: %w", err)
 	}
-	days := daysPastDue(inv.DueDate, now)
+	days := format.DaysPastDue(inv.DueDate, now)
 	outstanding := inv.OutstandingCents()
 	rung, hasRung := pb.RungAt(c.Rung + 1)
 
@@ -148,13 +149,6 @@ func (e *Engine) processLadderCase(ctx context.Context, pb playbook.Playbook, c 
 	}
 
 	return e.sendRung(ctx, pb, c, inv, rung, now, actor, rep)
-}
-
-func nextStepTime(rungDay, now time.Time) time.Time {
-	if rungDay.After(now) {
-		return rungDay
-	}
-	return now.Add(24 * time.Hour)
 }
 
 func (e *Engine) escalateCase(ctx context.Context, c types.Case, inv types.Invoice, actor string, now time.Time, rep *Report) error {
@@ -211,21 +205,6 @@ func (e *Engine) primaryEmailContact(ctx context.Context, debtorID types.ID) (ty
 	return types.DebtorContact{}, false, nil
 }
 
-func reminderSubject(templateID string, inv types.Invoice) string {
-	num := inv.Number
-	if num == "" {
-		num = string(inv.ID)
-	}
-	switch templateID {
-	case "reminder_2":
-		return "Second reminder: invoice " + num
-	case "reminder_3":
-		return "Final reminder: invoice " + num
-	default:
-		return "Payment reminder: invoice " + num
-	}
-}
-
 func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Case, inv types.Invoice, rung playbook.Rung, now time.Time, actor string, rep *Report) error {
 	debtor, err := e.cfg.Repo.GetDebtor(ctx, c.DebtorID)
 	if err != nil {
@@ -261,7 +240,7 @@ func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Cas
 		"creditor.address":   creditorAddr,
 		"debtor.name":        debtorName,
 		"invoice.number":     invNumber,
-		"amount_outstanding": formatCents(inv.OutstandingCents()),
+		"amount_outstanding": format.Cents(inv.OutstandingCents()),
 		"due_date":           string(inv.DueDate),
 		"today":              string(types.DateOf(now)),
 		"disclaimer":         "This message is not legal advice.",
@@ -309,7 +288,7 @@ func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Cas
 		ThreadID:        string(c.ID),
 		MessageIDHeader: header,
 		InReplyTo:       inReplyTo,
-		Subject:         reminderSubject(resolvedID, inv),
+		Subject:         format.ReminderSubject(resolvedID, inv),
 		BodyText:        body,
 		Status:          "queued",
 		TemplateID:      resolvedID,
@@ -338,7 +317,7 @@ func (e *Engine) sendRung(ctx context.Context, pb playbook.Playbook, c types.Cas
 
 	c.Rung = rung.Level
 	if next, ok := pb.RungAt(rung.Level + 1); ok {
-		t := nextStepTime(pb.ReminderDay(inv.DueDate, next), now)
+		t := format.NextStepTime(pb.ReminderDay(inv.DueDate, next), now)
 		c.NextActionAt = &t
 		c.NextActionKind = "reminder_" + next.Template
 	} else {
