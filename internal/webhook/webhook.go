@@ -17,6 +17,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/colorlesspilgrimage/aran/internal/netguard"
 	"github.com/colorlesspilgrimage/aran/internal/store"
 	"github.com/colorlesspilgrimage/aran/internal/types"
 )
@@ -48,7 +49,7 @@ type Dispatcher struct {
 // defaults to 5.
 func New(repo store.FullOrg, client *http.Client, now func() time.Time) *Dispatcher {
 	if client == nil {
-		client = &http.Client{Timeout: DefaultTimeout}
+		client = netguard.NewHTTPClient(false, DefaultTimeout)
 	}
 	if now == nil {
 		now = time.Now
@@ -74,7 +75,7 @@ func (d *Dispatcher) client() *http.Client {
 	if d != nil && d.Client != nil {
 		return d.Client
 	}
-	return &http.Client{Timeout: DefaultTimeout}
+	return netguard.NewHTTPClient(false, DefaultTimeout)
 }
 
 func (d *Dispatcher) maxAttempts() int {
@@ -153,7 +154,11 @@ func (d *Dispatcher) Dispatch(ctx context.Context, limit int) (delivered int, fa
 }
 
 func (d *Dispatcher) post(ctx context.Context, w types.WebhookOut, body []byte, secret string) (bool, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, w.URL, bytes.NewReader(body))
+	target, err := netguard.ParseURL(w.URL)
+	if err != nil {
+		return false, fmt.Errorf("webhook: refusing target url: %w", err)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target.String(), bytes.NewReader(body))
 	if err != nil {
 		return false, err
 	}
